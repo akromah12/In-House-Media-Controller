@@ -1,10 +1,12 @@
 // In House Media Controller: lyrics, Bible, media and graphics on the hall screen (projector / TV), for one church.
 // Two windows: Control (what the operator clicks) and Output (borderless, full screen on the display the operator picks).
-// Both are pages of a small server that only this computer can reach (127.0.0.1): no network, no remote control.
+// Both are pages of a small server that only this computer can reach (127.0.0.1): no remote control. Share (share.rs, off
+// until turned on) adds a read-only words feed for the livestream app on another computer.
 // The church (name, colours, graphics) comes from brand/ in the app's resources, made by scripts/use-brand.sh.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod server;
+mod share;
 mod slides;
 
 use std::sync::Arc;
@@ -25,6 +27,8 @@ fn main() {
             let _ = std::fs::create_dir_all(&media);
             let pres = media.parent().map(|d| d.join("Presentations")).unwrap_or_default();
             let _ = std::fs::create_dir_all(&pres);
+            // Share (off until the operator turns it on): the read-only words feed for the livestream app, see share.rs
+            { let (c, p) = (conf.clone(), port); std::thread::spawn(move || share::run(c, p)); }
             let ctx = Arc::new(server::Ctx { web: res.join("web"), brand: res.join("brand"), conf, media, pres, port, app: app.handle().clone() });
             server::start(ctx.clone())?;
             let base = format!("http://127.0.0.1:{}", port);

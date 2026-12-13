@@ -72,3 +72,7 @@ footer { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 16px; backg
 .tiles.slides .tile { background-size: contain; background-color: #000; }
 .tile.prog { border-color: var(--live); }
 .tile.prev { border-color: var(--accent); }
+#shareBtn.on { background: var(--live); border-color: transparent; color: #fff; }
+.sharebox { background: rgba(255,255,255,.05); border: 1px solid var(--line, #333); border-radius: 8px; padding: 10px 14px; margin: 8px 0; line-height: 1.7; }
+.sharebox code { font-size: 1.15em; background: #000; padding: 2px 8px; border-radius: 4px; user-select: all; }
+.sharebox button { margin-left: 8px; }

@@ -18,6 +18,7 @@
       <select id="display"></select>
     </label>
     <label class="check"><input type="checkbox" id="full"> Full screen <kbd>F</kbd></label>
+    <button id="shareBtn" class="small" title="Share the lyrics and Bible with vMix / OBS on another computer">Share</button>
     <button id="showOut" class="small">Hide output</button>
   </div>
 </header>
@@ -156,6 +157,10 @@
     </div>
     <label class="check"><input type="checkbox" id="ownBg"> Words and verses keep their own background (off: your hall background shows behind them)</label>
     <p class="hint">BibleShow: turn on its Data output (Settings &gt; Output &gt; Data). LyricDisplay must run on this computer.</p>
+    <h3 id="share">Share with the livestream (vMix / OBS on another computer)</h3>
+    <div class="row"><button class="go" id="shareOn">Share</button> <span class="hint" id="shareState"></span></div>
+    <div id="shareBox" class="sharebox" style="display:none"></div>
+    <p class="hint">Share lets the livestream app read the lyrics and the Bible verse from this computer. It is read only: nothing on this computer can be changed through it. The first time, Windows may ask whether the app may use the network: choose <b>Private networks</b> and Allow. All computers must be on the same network.</p>
   </div>
 </main>
 

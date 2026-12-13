@@ -166,6 +166,30 @@
   // ---------- settings
   $('#setLd').onchange = () => { APP.change(s => { s.settings.ld = $('#setLd').value.trim() || '127.0.0.1:4000'; }); window.HYMN_LD = $('#setLd').value.trim(); };
   $('#setBs').onchange = () => APP.change(s => { s.settings.bs = $('#setBs').value.trim(); });
+
+  // ---------- Share: the read-only words feed for the livestream app (vMix / OBS) on another computer (share.rs)
+  function drawShare(r) {
+    const on = !!(r && r.on);
+    $('#shareBtn').classList.toggle('on', on); $('#shareBtn').textContent = on ? 'Sharing' : 'Share';
+    $('#shareOn').textContent = on ? 'Stop sharing' : 'Share'; $('#shareOn').classList.toggle('go', !on);
+    $('#shareState').textContent = !r ? 'The app did not answer.' : on ? 'On: the livestream app can read the lyrics and Bible from this computer.' : 'Off.';
+    const box = $('#shareBox'); box.style.display = on ? '' : 'none';
+    if (!on) return;
+    const ip = (r.addresses || [])[0];
+    if (!ip) { box.innerHTML = 'This computer is not on a network. Connect it to the same network (Wi-Fi or cable) as the vMix computer.'; return; }
+    const words = ip + ':' + r.port, ld = ip + ':' + (r.ld || 4000);
+    const copy = t => `<button class="small" data-copy="${APP.esc(t)}">Copy</button>`;
+    box.innerHTML =
+      `<b>vMix</b>: in the livestream app, Setup &gt; Graphics type (GT), type in <b>Words laptop</b>: <code>${words}</code>${copy(words)}<br>` +
+      `then press <b>Test both</b>. Lyrics and Bible then follow this computer.<br>` +
+      `<b>OBS</b> (lyrics): in the hymn graphics' address add <code>?ld=${ld}</code>${copy('?ld=' + ld)}<br>` +
+      `<span class="hint">Older livestream app (1.0.15): put <code>${ip}</code> in "LyricDisplay computer" (lyrics only). This computer: ${APP.esc(r.name || '')} ${APP.esc(ip)}</span>`;
+    box.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy).then(() => { b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1500); }); });
+  }
+  const shareGet = async () => { try { drawShare(await (await fetch('/__share', { cache: 'no-store' })).json()); } catch (e) { drawShare(null); } };
+  $('#shareOn').onclick = async () => { const on = $('#shareBtn').classList.contains('on'); drawShare(await APP.post('/__share?on=' + (on ? 0 : 1))); };
+  $('#shareBtn').onclick = () => { tab('settings'); $('#share').scrollIntoView({ behavior: 'smooth' }); if (!$('#shareBtn').classList.contains('on')) $('#shareOn').click(); };
+  shareGet();
   $('#ownBg').onchange = () => APP.change(s => { s.settings.ownBg = $('#ownBg').checked; });
 
   // ---------- the hall screen (which display, full screen, shown)

@@ -18,6 +18,10 @@ Steps 1-4 of the suggested build order, plus the logo animations:
   PowerPoint / PDF (Mac, with Keynote) or a folder of pictures, made into slide pictures once in Documents/<app>/Presentations.
   Tested on Windows: the PDF renderer and PowerPoint export (PowerPoint closes again afterwards), the tab, P, Take,
   arrows. Not tested: the file picker in the real app, and the Mac script (no Mac here).
+- 0.1.2: Share (share.rs): a read-only words feed on port + 1 (ANZGAC 8198, MGSDAC 8200), only `GET /__words` and
+  `GET /__words/bibleshow`, off until Share is pressed (`conf/share.json`). The livestream app 1.0.16 reads it (box "Words
+  laptop"); LyricDisplay needs no feed (it answers other computers on 4000 itself, checked on this PC). Tested: the Share box
+  in the page. Not tested: share.rs itself (Rust not run here), two real computers.
 - Songs without a hymn number show "Song" in the HTML hymn graphics (FS / LT - Hymn Lyrics, Lyrics Band) here. The
   livestream repos still have the old label in those HTML files (their vMix titles were fixed in 1.0.15).
 

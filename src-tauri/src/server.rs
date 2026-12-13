@@ -1,4 +1,4 @@
-// The app's own small web server, on 127.0.0.1 only (other computers cannot reach it).
+// The app's own small web server, on 127.0.0.1 only (other computers cannot reach it; Share in share.rs is separate).
 //   /control.html, /output.html, ...   the app's pages (web/)
 //   /gfx/...                           the church's graphics (brand/gfx: overlays, fonts, backgrounds, logos)
 //   /brand.json                        the church's name and settings
@@ -8,6 +8,7 @@
 //   /__output     POST                 put the Output on a display / full screen / show or hide it
 //   /__media                           the operator's pictures and videos (Documents/<app>/Hall Media); /__file/NAME serves one
 //   /__list?dir=backgrounds|overlays  the church's graphics by name
+//   /__share                              Share on / off, and what to type in the livestream app (share.rs)
 //   /__pres, /__slide/DECK/FILE           presentations as slide pictures (slides.rs)
 //   /__bibleshow                       the verse BibleShow shows now (its Data output, Output\data1.xml)
 use serde_json::{json, Value};
@@ -157,6 +158,9 @@ fn route(req: &Req, r: &mut BufReader<TcpStream>, o: &mut Out, ctx: &Ctx) -> std
         "/__pres/delete" if post => { let v = crate::slides::delete(&ctx.pres, &req.q("name")); o.json(&v) }
         "/__pres/open" if post => { open_folder(&ctx.pres); o.json(&json!({ "ok": true })) }
         p if p.starts_with("/__slide/") => static_file(req, o, &ctx.pres, &p[9..]),
+        // Share: the read-only words feed for the livestream app on another computer (share.rs)
+        "/__share" if post => { crate::share::set(&ctx.conf, req.q("on") == "1"); let v = crate::share::info(&ctx.conf, ctx.port); o.json(&v) }
+        "/__share" => { let v = crate::share::info(&ctx.conf, ctx.port); o.json(&v) }
         "/__media" => { let v = media_list(&ctx.media); o.json(&v) }
         "/__media/open" if post => { open_folder(&ctx.media); o.json(&json!({ "ok": true })) }
         "/__bibleshow" => bibleshow(req, o),
