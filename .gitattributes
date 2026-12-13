@@ -1,0 +1,2 @@
+# scripts run by bash on the Windows build machine too: keep LF line ends
+*.sh text eol=lf
