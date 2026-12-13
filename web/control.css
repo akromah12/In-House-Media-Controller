@@ -329,3 +329,16 @@ details summary { cursor: pointer; }
 .rdpicklist .rpi { padding: 5px 12px 5px 18px; font-size: 13px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rdpicklist .rpi:hover, .rdpicklist .rpi.on { background: var(--ih-accent); color: var(--ih-on, #fff); }
 .rdpicklist .rpn { padding: 3px 18px 6px; font-size: 12px; color: var(--bs-secondary-color); }
+
+/* ---------- Screens › Add a screen */
+.addscr { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; text-align: left; }
+.addscr .btn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 14px; text-align: left; }
+.addscr .btn i { font-size: 24px; color: var(--ih-accent); margin-bottom: 4px; }
+.addscr .btn small { color: var(--bs-secondary-color); font-size: 12px; line-height: 1.35; }
+.addsteps { text-align: left; font-size: 14px; }
+.addsteps ol { padding-left: 20px; } .addsteps li { margin: 6px 0; }
+.netbig { background: var(--bs-secondary-bg); border: 2px solid var(--ih-accent); border-radius: 10px; padding: 12px; text-align: center; margin-bottom: 10px; }
+.netbig code { font-size: 18px; color: var(--bs-body-color); word-break: break-all; }
+.netlink { color: var(--ih-accent); word-break: break-all; }
+#netList .scr-card { grid-template-columns: auto 1fr auto auto 180px auto; }
+.scr-info small .netlink { font-size: 12px; }

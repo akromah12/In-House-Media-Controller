@@ -43,7 +43,7 @@ fn bs_dir(conf: &Path) -> PathBuf {
 }
 
 /// this computer's addresses on the local network (no packet is sent: connecting a UDP socket only picks the route)
-fn addresses() -> Vec<String> {
+pub fn addresses() -> Vec<String> {
     let mut v = Vec::new();
     if let Ok(s) = std::net::UdpSocket::bind("0.0.0.0:0") {
         if s.connect("192.168.0.1:9").is_ok() || s.connect("10.0.0.1:9").is_ok() {
