@@ -22,7 +22,8 @@
   // ---------- describe what is up
   const what = m => !m ? '' : m.type === 'lyrics' ? 'Lyrics' + (m.layout === 'lt' ? ' (lower third)' : '')
     : m.type === 'bible' ? (m.follow ? 'Bible: follows BibleShow' : 'Bible: ' + (m.ref || '')) + (m.layout === 'lt' ? ' (lower third)' : '')
-    : m.type === 'announce' ? 'Announcement: ' + ((m.fields || {}).headline || '') : m.type;
+    : m.type === 'announce' ? 'Announcement: ' + ((m.fields || {}).headline || '')
+    : m.type === 'slide' ? m.deck + ': slide ' + (m.index + 1) + ' of ' + m.count : m.type;
 
   // ---------- state to buttons
   let last = store.get('lastWords', 'lyrics');   // A: the last of Lyrics / Bible
@@ -190,6 +191,75 @@
   $('#showOut').onclick = () => setOut({ show: !out.visible });
   displays(); setInterval(displays, 5000);
 
+  // ---------- presentations: slide pictures (made by the app from PowerPoint / Keynote / PDF / a folder of pictures)
+  let decks = [], deck = store.get('deck', '');
+  const slideOf = (d, i) => ({ type: 'slide', deck: d.name, index: i, file: d.slides[i], count: d.slides.length });
+  const slideUrl = (d, f) => '/__slide/' + encodeURIComponent(d) + '/' + encodeURIComponent(f);
+  async function loadDecks() {
+    try { decks = ((await (await fetch('/__pres', { cache: 'no-store' })).json()).decks) || []; } catch (e) { decks = []; }
+    if (!decks.some(d => d.name === deck)) deck = decks[0] ? decks[0].name : '';
+    drawDecks();
+  }
+  function drawDecks() {
+    $('#prDecks').innerHTML = decks.length ? '' : '<div class="empty">No presentations yet: import one.</div>';
+    for (const d of decks) {
+      const b = document.createElement('button');
+      b.textContent = d.name + ' (' + d.slides.length + ')'; b.classList.toggle('on', d.name === deck);
+      b.onclick = () => { deck = d.name; store.set('deck', deck); drawDecks(); };
+      $('#prDecks').appendChild(b);
+    }
+    const d = decks.find(x => x.name === deck);
+    $('#prBar').style.display = d ? '' : 'none';
+    $('#prSlides').innerHTML = '';
+    if (!d) return;
+    $('#prName').textContent = d.name;
+    d.slides.forEach((f, i) => {
+      const t = document.createElement('div');
+      t.className = 'tile'; t.dataset.slide = d.name + '|' + i;
+      t.style.backgroundImage = `url("${slideUrl(d.name, f)}")`;
+      t.innerHTML = `<em>${i + 1}</em>`;
+      t.onclick = () => toPreview(slideOf(d, i));
+      t.ondblclick = () => APP.change(s => { s.preview.main = slideOf(d, i); s.program.main = slideOf(d, i); s.program.words = true; });
+      $('#prSlides').appendChild(t);
+    });
+    markSlides(APP.state);
+  }
+  function markSlides(s) {
+    const at = m => m && m.type === 'slide' ? m.deck + '|' + m.index : '';
+    const pg = at(s.program.main), pv = at(s.preview.main);
+    $$('#prSlides .tile').forEach(t => { t.classList.toggle('prog', t.dataset.slide === pg); t.classList.toggle('prev', t.dataset.slide === pv && pv !== pg); });
+  }
+  APP.onState(markSlides);
+  const importPres = async folder => {
+    $('#prMsg').textContent = folder ? 'Choose the folder...' : 'Choose the file... (PowerPoint can take a moment)';
+    const r = await APP.post('/__pres/import?kind=' + (folder ? 'folder' : 'file'));
+    $('#prMsg').textContent = r.error ? r.error : r.cancel ? '' : 'Imported: ' + r.name + ' (' + (r.slides || []).length + ' slides)';
+    if (r.ok) { deck = r.name; store.set('deck', deck); }
+    loadDecks();
+  };
+  $('#prImport').onclick = () => importPres(false);
+  $('#prImportDir').onclick = () => importPres(true);
+  $('#prOpen').onclick = () => APP.post('/__pres/open');
+  $('#prDel').onclick = async () => { if (!deck || !confirm('Delete the slide pictures of "' + deck + '"? (Your original file is not touched.)')) return; await APP.post('/__pres/delete?name=' + encodeURIComponent(deck)); deck = ''; loadDecks(); };
+  // P: the chosen presentation to Preview (the slide in Preview, or the first)
+  const pres = () => {
+    const d = decks.find(x => x.name === deck); if (!d) { tab('pres'); return; }
+    const m = APP.state.preview.main, i = m && m.type === 'slide' && m.deck === d.name ? m.index : 0;
+    return toPreview(slideOf(d, i));
+  };
+  $('#prGo').onclick = pres;
+  // arrows / clicker: the slide on the hall screen if one is up, otherwise the one in Preview
+  const step = n => APP.change(s => {
+    const where = s.program.main && s.program.main.type === 'slide' ? 'program' : s.preview.main && s.preview.main.type === 'slide' ? 'preview' : null;
+    if (!where) return;
+    const m = s[where].main, d = decks.find(x => x.name === m.deck);
+    if (!d) return;
+    const i = Math.max(0, Math.min(d.slides.length - 1, m.index + n));
+    s[where].main = slideOf(d, i);
+    if (where === 'program' && s.preview.main && s.preview.main.type === 'slide' && s.preview.main.deck === d.name) s.preview.main = slideOf(d, Math.min(d.slides.length - 1, i + 1));   // Preview: the next slide
+  });
+  loadDecks();
+
   // ---------- keys
   addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -197,7 +267,8 @@
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) { if (e.key === 'Escape') t.blur(); return; }
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     const act = {
-      Enter: take, ' ': words, Escape: clearMain, l: lyrics, b: bible,
+      Enter: take, ' ': words, Escape: clearMain, l: lyrics, b: bible, p: pres,
+      ArrowRight: () => step(1), ArrowDown: () => step(1), PageDown: () => step(1), ArrowLeft: () => step(-1), ArrowUp: () => step(-1), PageUp: () => step(-1),
       a: async () => { await (last === 'bible' ? bible() : lyrics()); take(); },
       0: () => setBg({ kind: 'black' }), t: ticker, n: upNext, o: () => fx('logo'), c: () => B.campReveal && fx('camp'), r: spin,
       s: () => APP.change(s => { s.settings.stinger = !s.settings.stinger; }),

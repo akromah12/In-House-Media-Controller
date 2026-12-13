@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod server;
+mod slides;
 
 use std::sync::Arc;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -22,7 +23,9 @@ fn main() {
             // the operator's own pictures and videos: Documents/<app name>/Hall Media
             let media = dirs::document_dir().or_else(dirs::home_dir).unwrap_or_default().join(&name).join("Hall Media");
             let _ = std::fs::create_dir_all(&media);
-            let ctx = Arc::new(server::Ctx { web: res.join("web"), brand: res.join("brand"), conf, media, port, app: app.handle().clone() });
+            let pres = media.parent().map(|d| d.join("Presentations")).unwrap_or_default();
+            let _ = std::fs::create_dir_all(&pres);
+            let ctx = Arc::new(server::Ctx { web: res.join("web"), brand: res.join("brand"), conf, media, pres, port, app: app.handle().clone() });
             server::start(ctx.clone())?;
             let base = format!("http://127.0.0.1:{}", port);
             WebviewWindowBuilder::new(app, "control", WebviewUrl::External(format!("{}/control.html", base).parse().unwrap()))

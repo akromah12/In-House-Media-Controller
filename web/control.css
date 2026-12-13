@@ -67,3 +67,8 @@ main { flex: 1; overflow: auto; background: var(--panel); padding: 8px 18px 18px
 .tile iframe { width: 1920px; height: 1080px; transform-origin: 0 0; }
 .empty { color: var(--dim); font-size: 13px; }
 footer { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 16px; background: var(--bg); border-top: 1px solid var(--line); color: var(--dim); font-size: 12px; }
+.decks { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.decks button.on { background: var(--accent); border-color: transparent; color: #fff; }
+.tiles.slides .tile { background-size: contain; background-color: #000; }
+.tile.prog { border-color: var(--live); }
+.tile.prev { border-color: var(--accent); }

@@ -22,6 +22,9 @@ One repo builds **two apps**, each in its church's look:
 - **The graphics** are the church's own HTML graphics from the livestream app (`brands/<b>/gfx/overlays`), shown in
   layers: background / video, then spin logo loop, words, lower third, ticker, and on top the opener or the wipe.
 - **Hall Media**: the operator's pictures and videos in `Documents/<app name>/Hall Media` (Backgrounds tab, Open folder).
+- **Presentations**: PowerPoint, Keynote or PDF made into slide pictures once (Presentations tab), in
+  `Documents/<app name>/Presentations`. Windows uses PowerPoint (for PowerPoint files) and its own PDF renderer; the Mac uses Keynote
+  and its own PDF reader. Arrow keys, PgUp / PgDn and a clicker move the slides.
 
 ## Keys (Control window)
 | Key | Does | Key | Does |
@@ -33,10 +36,12 @@ One repo builds **two apps**, each in its church's look:
 | `B` | Bible (follow BibleShow) to Preview | `O` | logo opener |
 | `A` | the last of Lyrics / Bible straight to the hall screen | `C` | camp reveal (ANZGAC) |
 | `S` | wipe on background change on / off | `R` | spin logo loop on / off |
-| `F` | Output full screen on / off | | |
+| `F` | Output full screen on / off | `P` | presentation to Preview |
+| `→` `PgDn` | next slide (a clicker too) | `←` `PgUp` | slide back |
 
 ## Files
 - `src-tauri/` the app (Rust): `main.rs` makes the windows, `server.rs` is the local server, display handling, BibleShow.
+  `slides.rs` presentations, with `convert-win.ps1` and `convert-mac.applescript` (built into the app).
 - `web/` the pages: `control.*`, `output.*`, `common.js` (the shared state; see its top comment).
 - `brands/<b>/` each church: `brand.json` (name, id, port), `gfx/` (graphics, fonts, backgrounds, logos), `icons/`.
 - `scripts/use-brand.sh <b>` makes the app one church's app (copies `brands/<b>` to `brand/`, sets name and id).

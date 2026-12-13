@@ -42,6 +42,7 @@
 <nav class="tabs" id="tabs">
   <button data-tab="lyrics" class="on">Lyrics <kbd>L</kbd></button>
   <button data-tab="bible">Bible <kbd>B</kbd></button>
+  <button data-tab="pres">Presentations <kbd>P</kbd></button>
   <button data-tab="announce">Announcement</button>
   <button data-tab="lt">Lower third <kbd>N</kbd></button>
   <button data-tab="ticker">Ticker <kbd>T</kbd></button>
@@ -73,6 +74,19 @@
     </div>
     <label>Text <textarea id="biText" rows="3" placeholder="For God so loved the world..."></textarea></label>
     <button class="go" id="biTyped">Verse to Preview</button>
+  </div>
+
+  <div class="tab" id="t-pres">
+    <div class="row">
+      <button class="go" id="prImport">Import a presentation</button>
+      <button id="prImportDir">Import a folder of pictures</button>
+      <button class="small" id="prOpen">Open folder</button>
+      <span class="hint" id="prMsg"></span>
+    </div>
+    <p class="hint">PowerPoint or PDF (Windows: PowerPoint must be installed for PowerPoint files), Keynote, PowerPoint or PDF (Mac: with Keynote). Videos inside a presentation do not come across: put them in Hall Media. Click a slide to put it in Preview, double-click to show it now. On the hall screen, <kbd>→</kbd> <kbd>PgDn</kbd> next slide, <kbd>←</kbd> <kbd>PgUp</kbd> back (a clicker works too).</p>
+    <div class="decks" id="prDecks"></div>
+    <div class="row" id="prBar" style="display:none"><b id="prName"></b> <button class="go" id="prGo">To Preview <kbd>P</kbd></button> <button class="small" id="prDel">Delete</button></div>
+    <div class="tiles slides" id="prSlides"></div>
   </div>
 
   <div class="tab" id="t-announce">
@@ -147,7 +161,7 @@
 
 <footer>
   <span><kbd>Enter</kbd> Take</span><span><kbd>Space</kbd> words</span><span><kbd>Esc</kbd> clear</span><span><kbd>L</kbd> lyrics</span><span><kbd>B</kbd> Bible</span>
-  <span><kbd>A</kbd> last of L/B</span><span><kbd>1</kbd>-<kbd>9</kbd> background</span><span><kbd>0</kbd> black</span><span><kbd>T</kbd> ticker</span>
+  <span><kbd>P</kbd> presentation</span><span><kbd>→</kbd> <kbd>←</kbd> slides</span>  <span><kbd>A</kbd> last of L/B</span><span><kbd>1</kbd>-<kbd>9</kbd> background</span><span><kbd>0</kbd> black</span><span><kbd>T</kbd> ticker</span>
   <span><kbd>N</kbd> Up Next</span><span><kbd>O</kbd> opener</span><span class="camp"><kbd>C</kbd> camp</span><span><kbd>R</kbd> spin</span><span><kbd>S</kbd> wipe on/off</span><span><kbd>F</kbd> full screen</span>
 </footer>
 <script src="common.js"></script>

@@ -8,6 +8,7 @@
 //   /__output     POST                 put the Output on a display / full screen / show or hide it
 //   /__media                           the operator's pictures and videos (Documents/<app>/Hall Media); /__file/NAME serves one
 //   /__list?dir=backgrounds|overlays  the church's graphics by name
+//   /__pres, /__slide/DECK/FILE           presentations as slide pictures (slides.rs)
 //   /__bibleshow                       the verse BibleShow shows now (its Data output, Output\data1.xml)
 use serde_json::{json, Value};
 use std::fs;
@@ -24,6 +25,7 @@ pub struct Ctx {
     pub brand: PathBuf,
     pub conf: PathBuf,
     pub media: PathBuf,
+    pub pres: PathBuf,
     pub port: u16,
     pub app: tauri::AppHandle,
 }
@@ -149,6 +151,12 @@ fn route(req: &Req, r: &mut BufReader<TcpStream>, o: &mut Out, ctx: &Ctx) -> std
             names.sort();
             o.json(&json!({ "items": names }))
         }
+        // presentations (slides.rs): list, import (asks for a file or a folder of pictures), delete, open the folder
+        "/__pres" => { let v = crate::slides::list(&ctx.pres); o.json(&v) }
+        "/__pres/import" if post => { let v = crate::slides::import(&ctx.pres, &ctx.conf, req.q("kind") == "folder"); o.json(&v) }
+        "/__pres/delete" if post => { let v = crate::slides::delete(&ctx.pres, &req.q("name")); o.json(&v) }
+        "/__pres/open" if post => { open_folder(&ctx.pres); o.json(&json!({ "ok": true })) }
+        p if p.starts_with("/__slide/") => static_file(req, o, &ctx.pres, &p[9..]),
         "/__media" => { let v = media_list(&ctx.media); o.json(&v) }
         "/__media/open" if post => { open_folder(&ctx.media); o.json(&json!({ "ok": true })) }
         "/__bibleshow" => bibleshow(req, o),

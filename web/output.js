@@ -53,8 +53,10 @@
     let anim = false;
     try { const w = n.contentWindow; if (w && w.BRAND && w.BRAND.out) { w.BRAND.out(); anim = true; } } catch (e) {}
     if (n.tagName === 'VIDEO') setTimeout(() => { try { n.pause(); } catch (e) {} }, 700);
-    setTimeout(() => n.classList.add('fading'), anim ? 450 : 0);
-    setTimeout(() => n.remove(), anim ? 1200 : 800);
+    // a slide stays until the next one has faded in over it (no dip to the background between slides)
+    const late = anim ? 450 : n.classList.contains('slide') ? 350 : 0;
+    setTimeout(() => n.classList.add('fading'), late);
+    setTimeout(() => n.remove(), late + 800);
   }
   const frame = src => { const f = document.createElement('iframe'); f.src = src; f.setAttribute('scrolling', 'no'); return f; };
   // the graphics' own backgrounds are hidden so the hall background (picture, video, motion) shows behind the words
@@ -117,7 +119,12 @@
     const follow = !!(m && m.type === 'bible' && m.follow);
     bibleWatch(follow);
     if (follow) m = verse ? Object.assign({}, m, { ref: verse.ref, text: verse.text, version: verse.version }) : null;
-    L.main.set(m ? JSON.stringify(m) + '|' + s.settings.ld + '|' + s.settings.ownBg : null, () => frame(mainSrc(m, s)));
+    // a slide: just its picture (key: deck + slide, so the next slide fades in over this one)
+    const key = !m ? null : m.type === 'slide' ? 'slide|' + m.deck + '|' + m.file : JSON.stringify(m) + '|' + s.settings.ld + '|' + s.settings.ownBg;
+    L.main.set(key, () => {
+      if (m.type !== 'slide') return frame(mainSrc(m, s));
+      const i = document.createElement('img'); i.className = 'slide'; i.src = '/__slide/' + encodeURIComponent(m.deck) + '/' + encodeURIComponent(m.file); return i;
+    });
     $('#main').classList.toggle('hidden', VIEW === 'program' && P.words === false);
 
     if (VIEW !== 'program') { L.lt.set(null); L.ticker.set(null); return; }

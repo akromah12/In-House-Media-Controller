@@ -14,6 +14,10 @@ Steps 1-4 of the suggested build order, plus the logo animations:
   Preview + Take, Space, Esc, A.
 - Lower thirds (Speaker, Program item, Up Next, Custom), ticker, announcement (FS - Announcement).
 - Logo opener, camp reveal (ANZGAC only), spin logo loop.
+- 0.1.1: Presentations (slides.rs, convert-win.ps1, convert-mac.applescript): PowerPoint / PDF (Windows), Keynote /
+  PowerPoint / PDF (Mac, with Keynote) or a folder of pictures, made into slide pictures once in Documents/<app>/Presentations.
+  Tested on Windows: the PDF renderer and PowerPoint export (PowerPoint closes again afterwards), the tab, P, Take,
+  arrows. Not tested: the file picker in the real app, and the Mac script (no Mac here).
 - Songs without a hymn number show "Song" in the HTML hymn graphics (FS / LT - Hymn Lyrics, Lyrics Band) here. The
   livestream repos still have the old label in those HTML files (their vMix titles were fixed in 1.0.15).
 
@@ -23,7 +27,7 @@ backgrounds with the wipe, moving background, words off / clear, camp reveal, sp
 
 ## Still to do (next steps of the brief)
 1. Try the built app on the real hall screen: HDMI and a wireless display, unplug / replug, Mac full screen.
-2. Presentations: PowerPoint / Keynote / PDF to slide pictures (`P`, arrow keys / clicker).
+2. Try Presentations on a Mac (Keynote export, PDFKit) and the file picker in the built app.
 3. The operator's own stingers (WebM with alpha) as well as the built-in wipe; announcement list (several, with pictures).
 4. Credit on the HTML hymn graphics (the vMix titles have it since livestream 1.0.15).
 5. Keep idle loops light (the spin loop and MOTION pages animate all the time).
@@ -31,4 +35,4 @@ backgrounds with the wipe, moving background, words off / clear, camp reveal, sp
 ## Testing without building
 `bash scripts/use-brand.sh anz`, then a small server that serves `web/`, `brand/gfx` at `/gfx/`, `brand/brand.json`, and
 answers `/__state` (GET: `{"rev":N,"state":...}`, POST with header `X-App: 1`), `/__list?dir=backgrounds|overlays`,
-`/__media`, `/__file/NAME` and `/__bibleshow`. Without `/__events` the pages ask every half second.
+`/__media`, `/__file/NAME`, `/__pres`, `/__slide/DECK/FILE` and `/__bibleshow`. Without `/__events` the pages ask every half second.
