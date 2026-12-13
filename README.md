@@ -1,0 +1,50 @@
+# In House Media Controller
+
+A desktop app (Windows and Mac) for the **hall screen** (projector or TV): lyrics, Bible verses, announcements, lower
+thirds, a ticker, backgrounds, videos and logo animations, full screen on a second display (HDMI, or a wireless display
+such as Miracast or AirPlay). It is separate from the livestream apps and does not touch vMix, OBS or the stream.
+
+One repo builds **two apps**, each in its church's look:
+
+| App | Brand folder | Port (this computer only) |
+|---|---|---|
+| ANZGAC In House Media Controller | `brands/anz` | 8197 |
+| MGSDAC In House Media Controller | `brands/mgs` | 8199 |
+
+## How it works
+- **Two windows.** *Control* is what the operator uses: Preview on the left, the hall screen on the right, **Take**
+  (Enter) in the middle. *Output* is borderless and covers the display chosen at the top of Control ("Hall screen").
+  It moves back onto that display when the display is plugged in again. Closing Output only hides it; closing Control quits.
+- **No network.** The app's pages come from a small server on 127.0.0.1 that other computers cannot reach. There is no
+  PIN and no remote control. LyricDisplay and BibleShow are read on the same laptop.
+- **Lyrics** follow LyricDisplay (`gfx/overlays/shared/hymn-feed.js`, a read-only stage client on 127.0.0.1:4000).
+- **Bible** follows BibleShow's Data output (`C:\BibleShow5\Output\data1.xml`, set the folder in Settings), or a verse typed in.
+- **The graphics** are the church's own HTML graphics from the livestream app (`brands/<b>/gfx/overlays`), shown in
+  layers: background / video, then spin logo loop, words, lower third, ticker, and on top the opener or the wipe.
+- **Hall Media**: the operator's pictures and videos in `Documents/<app name>/Hall Media` (Backgrounds tab, Open folder).
+
+## Keys (Control window)
+| Key | Does | Key | Does |
+|---|---|---|---|
+| `Enter` | Take (Preview to the hall screen) | `1`-`9` | background 1-9 (with the wipe) |
+| `Space` | hide / show the words (background stays) | `0` | black |
+| `Esc` | clear the words / verse / announcement | `T` | ticker on / off |
+| `L` | lyrics to Preview | `N` | Up Next on / off |
+| `B` | Bible (follow BibleShow) to Preview | `O` | logo opener |
+| `A` | the last of Lyrics / Bible straight to the hall screen | `C` | camp reveal (ANZGAC) |
+| `S` | wipe on background change on / off | `R` | spin logo loop on / off |
+| `F` | Output full screen on / off | | |
+
+## Files
+- `src-tauri/` the app (Rust): `main.rs` makes the windows, `server.rs` is the local server, display handling, BibleShow.
+- `web/` the pages: `control.*`, `output.*`, `common.js` (the shared state; see its top comment).
+- `brands/<b>/` each church: `brand.json` (name, id, port), `gfx/` (graphics, fonts, backgrounds, logos), `icons/`.
+- `scripts/use-brand.sh <b>` makes the app one church's app (copies `brands/<b>` to `brand/`, sets name and id).
+
+## Building
+GitHub Actions (`.github/workflows/build.yml`) builds both apps for Windows and Mac when the version in
+`src-tauri/tauri.conf.json` changes on `main`, and puts them on the Releases page. Build only when the operator asks.
+Mac: if macOS says the app is damaged, run `xattr -cr "/Applications/<App name>.app"` in Terminal.
+
+Trying the pages without building: `bash scripts/use-brand.sh anz`, then serve the repo's `web/`, `brand/gfx` (at `/gfx/`)
+and `brand/brand.json` with any small server that answers `/__state` (GET / POST). See `docs/HANDOFF.md`.

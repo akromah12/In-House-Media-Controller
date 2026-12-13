@@ -1,0 +1,34 @@
+# Handoff: In House Media Controller
+
+The brief is section 5 of `docs/HANDOFF.md` in the livestream repos (ANZGAC-Livestream-Desktop / MGSDAC-Livestream-Desktop).
+Same ground rules: never enter the operator's PINs or passwords, keep their personal details out of anything sent
+outside, ask before merging or building. Build only when asked, and give each release notes with the Mac `xattr` line.
+
+## Done in 0.1.0 (2026-12-13)
+Steps 1-4 of the suggested build order, plus the logo animations:
+- Repo, Tauri shell, Control + Output windows, display picker (remembers the display by name, moves the Output back
+  when displays change, Output hidden rather than closed).
+- Backgrounds: brand stills, brand moving backgrounds (MOTION pages), Hall Media pictures and videos (loop or once,
+  with or without sound), black; keys 1-9 / 0, wipe in the church's colours.
+- Lyrics following LyricDisplay (FS / LT - Hymn Lyrics), Bible following BibleShow or typed (FS / LT - Bible Verse),
+  Preview + Take, Space, Esc, A.
+- Lower thirds (Speaker, Program item, Up Next, Custom), ticker, announcement (FS - Announcement).
+- Logo opener, camp reveal (ANZGAC only), spin logo loop.
+- Songs without a hymn number show "Song" in the HTML hymn graphics (FS / LT - Hymn Lyrics, Lyrics Band) here. The
+  livestream repos still have the old label in those HTML files (their vMix titles were fixed in 1.0.15).
+
+Tested in a browser on the vMix PC with a test server (the pages only; the Rust has not run yet): the real LyricDisplay
+7.0.4 (lyrics, credit, "Song" label), BibleShow Data output (verse, next verse), lower thirds, ticker, Up Next,
+backgrounds with the wipe, moving background, words off / clear, camp reveal, spin loop, both brands.
+
+## Still to do (next steps of the brief)
+1. Try the built app on the real hall screen: HDMI and a wireless display, unplug / replug, Mac full screen.
+2. Presentations: PowerPoint / Keynote / PDF to slide pictures (`P`, arrow keys / clicker).
+3. The operator's own stingers (WebM with alpha) as well as the built-in wipe; announcement list (several, with pictures).
+4. Credit on the HTML hymn graphics (the vMix titles have it since livestream 1.0.15).
+5. Keep idle loops light (the spin loop and MOTION pages animate all the time).
+
+## Testing without building
+`bash scripts/use-brand.sh anz`, then a small server that serves `web/`, `brand/gfx` at `/gfx/`, `brand/brand.json`, and
+answers `/__state` (GET: `{"rev":N,"state":...}`, POST with header `X-App: 1`), `/__list?dir=backgrounds|overlays`,
+`/__media`, `/__file/NAME` and `/__bibleshow`. Without `/__events` the pages ask every half second.

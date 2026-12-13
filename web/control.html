@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>In House Media Controller</title>
+<link rel="stylesheet" href="control.css">
+</head>
+<body>
+<header>
+  <div class="brand"><img id="logo" alt=""><div><b id="appName">In House Media Controller</b><small id="eventName"></small></div></div>
+  <div class="status">
+    <span class="pill" id="ldPill" title="LyricDisplay on this computer">LyricDisplay</span>
+    <span class="pill" id="bsPill" title="BibleShow's Data output">BibleShow</span>
+  </div>
+  <div class="outset">
+    <label>Hall screen
+      <select id="display"></select>
+    </label>
+    <label class="check"><input type="checkbox" id="full"> Full screen <kbd>F</kbd></label>
+    <button id="showOut" class="small">Hide output</button>
+  </div>
+</header>
+
+<section class="monitors">
+  <div class="mon">
+    <div class="mlabel">PREVIEW <span id="pvWhat"></span></div>
+    <div class="screen"><iframe id="pv" src="output.html?view=preview&small=1" title="Preview"></iframe></div>
+  </div>
+  <div class="mid">
+    <button id="take" class="take" title="Preview to the hall screen">TAKE<small>Enter</small></button>
+    <button id="words" title="Hide / show the words; the background stays">Words on<small>Space</small></button>
+    <button id="clearMain" title="Take the words / verse / announcement off the hall screen">Clear<small>Esc</small></button>
+    <button id="black" title="Black background">Black<small>0</small></button>
+  </div>
+  <div class="mon">
+    <div class="mlabel live">HALL SCREEN <span id="pgWhat"></span></div>
+    <div class="screen"><iframe id="pg" src="output.html?view=program&small=1" title="Hall screen"></iframe></div>
+  </div>
+</section>
+
+<nav class="tabs" id="tabs">
+  <button data-tab="lyrics" class="on">Lyrics <kbd>L</kbd></button>
+  <button data-tab="bible">Bible <kbd>B</kbd></button>
+  <button data-tab="announce">Announcement</button>
+  <button data-tab="lt">Lower third <kbd>N</kbd></button>
+  <button data-tab="ticker">Ticker <kbd>T</kbd></button>
+  <button data-tab="bg">Backgrounds <kbd>1-9</kbd></button>
+  <button data-tab="anim">Animations <kbd>O</kbd> <kbd class="camp">C</kbd> <kbd>R</kbd></button>
+  <button data-tab="settings">Settings</button>
+</nav>
+
+<main>
+  <div class="tab on" id="t-lyrics">
+    <p class="hint">The words follow LyricDisplay on this computer: change the line there, the hall screen follows. Turning LyricDisplay's output off hides them.</p>
+    <div class="row">
+      <label>Layout <select id="lyLayout"><option value="fs">Full screen</option><option value="lt">Lower third</option></select></label>
+      <button class="go" id="lyGo">Lyrics to Preview <kbd>L</kbd></button>
+    </div>
+    <div class="now" id="lyNow">Not connected to LyricDisplay.</div>
+  </div>
+
+  <div class="tab" id="t-bible">
+    <div class="row">
+      <label>Layout <select id="biLayout"><option value="fs">Full screen</option><option value="lt">Lower third</option></select></label>
+      <button class="go" id="biFollow">Follow BibleShow to Preview <kbd>B</kbd></button>
+    </div>
+    <div class="now" id="biNow">No verse from BibleShow.</div>
+    <h4>Or type a verse</h4>
+    <div class="grid2">
+      <label>Reference <input id="biRef" placeholder="John 3:16"></label>
+      <label>Version <input id="biVer" placeholder="KJV"></label>
+    </div>
+    <label>Text <textarea id="biText" rows="3" placeholder="For God so loved the world..."></textarea></label>
+    <button class="go" id="biTyped">Verse to Preview</button>
+  </div>
+
+  <div class="tab" id="t-announce">
+    <div class="grid2">
+      <label>Small line above <input id="anKicker" placeholder="Announcement"></label>
+      <label>Headline <input id="anHead" placeholder="Youth Camp 2027"></label>
+    </div>
+    <label>Details <textarea id="anBody" rows="3"></textarea></label>
+    <div class="grid2">
+      <label>Date <input id="anDate" placeholder="- = none"></label>
+      <label>Place <input id="anPlace" placeholder="- = none"></label>
+    </div>
+    <button class="go" id="anGo">Announcement to Preview</button>
+  </div>
+
+  <div class="tab" id="t-lt">
+    <p class="hint">Lower thirds go straight to the hall screen, over the words or the background.</p>
+    <div class="row">
+      <label>Kind <select id="ltKind">
+        <option value="speaker">Speaker</option><option value="program">Program item</option>
+        <option value="upnext">Up Next</option><option value="custom">Custom</option></select></label>
+    </div>
+    <div id="ltFields" class="grid2"></div>
+    <div class="row">
+      <button class="go" id="ltShow">Show</button>
+      <button id="ltHide">Hide</button>
+    </div>
+  </div>
+
+  <div class="tab" id="t-ticker">
+    <div class="grid2">
+      <label>Label <input id="tkLabel" placeholder="Announcements (- = none)"></label>
+      <label>Speed <select id="tkSpeed"><option value="slow">Slow</option><option value="normal" selected>Normal</option><option value="fast">Fast</option></select></label>
+    </div>
+    <label>Lines (one per line) <textarea id="tkItems" rows="4"></textarea></label>
+    <div class="row"><button class="go" id="tkOn">Ticker on <kbd>T</kbd></button><button id="tkOff">Ticker off</button></div>
+  </div>
+
+  <div class="tab" id="t-bg">
+    <div class="row">
+      <label class="check"><input type="checkbox" id="stinger"> Wipe when the background changes <kbd>S</kbd></label>
+      <label class="check"><input type="checkbox" id="vidSound"> Videos with sound</label>
+      <label class="check"><input type="checkbox" id="vidOnce"> Videos play once</label>
+    </div>
+    <h4>Hall Media <small>(your own pictures and videos)</small> <button class="small" id="openMedia">Open folder</button> <button class="small" id="refreshMedia">Refresh</button></h4>
+    <div class="tiles" id="mediaTiles"></div>
+    <h4>Moving backgrounds</h4>
+    <div class="tiles" id="motionTiles"></div>
+    <h4>Backgrounds</h4>
+    <div class="tiles" id="stillTiles"></div>
+  </div>
+
+  <div class="tab" id="t-anim">
+    <div class="row">
+      <button class="go" id="logoGo">Logo opener <kbd>O</kbd></button>
+      <button class="go" id="campGo">Camp reveal <kbd>C</kbd></button>
+      <button class="go" id="spinGo">Spin logo loop on/off <kbd>R</kbd></button>
+      <button id="wipeGo">Wipe now</button>
+    </div>
+    <p class="hint">The opener and the reveal play once over everything. The spin loop stays over the background until you turn it off.</p>
+  </div>
+
+  <div class="tab" id="t-settings">
+    <div class="grid2">
+      <label>LyricDisplay address <input id="setLd" placeholder="127.0.0.1:4000"></label>
+      <label>BibleShow Output folder <input id="setBs" placeholder="C:\BibleShow5\Output"></label>
+    </div>
+    <label class="check"><input type="checkbox" id="ownBg"> Words and verses keep their own background (off: your hall background shows behind them)</label>
+    <p class="hint">BibleShow: turn on its Data output (Settings &gt; Output &gt; Data). LyricDisplay must run on this computer.</p>
+  </div>
+</main>
+
+<footer>
+  <span><kbd>Enter</kbd> Take</span><span><kbd>Space</kbd> words</span><span><kbd>Esc</kbd> clear</span><span><kbd>L</kbd> lyrics</span><span><kbd>B</kbd> Bible</span>
+  <span><kbd>A</kbd> last of L/B</span><span><kbd>1</kbd>-<kbd>9</kbd> background</span><span><kbd>0</kbd> black</span><span><kbd>T</kbd> ticker</span>
+  <span><kbd>N</kbd> Up Next</span><span><kbd>O</kbd> opener</span><span class="camp"><kbd>C</kbd> camp</span><span><kbd>R</kbd> spin</span><span><kbd>S</kbd> wipe on/off</span><span><kbd>F</kbd> full screen</span>
+</footer>
+<script src="common.js"></script>
+<script src="gfx/overlays/shared/hymn-feed.js"></script>
+<script src="control.js"></script>
+</body>
+</html>

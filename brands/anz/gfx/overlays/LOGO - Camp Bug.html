@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>LOGO - Camp Bug</title>
+<link rel="stylesheet" href="shared/brand.css">
+<style>
+/* Corner bug: Camp Meeting logo (no text by default; tag=TEXT adds a line under it). pos=tl|tr|bl|br, opacity=0.3-1, shine=SECONDS (0 = off) */
+.bug { position: absolute; right: 64px; top: 48px; display: flex; flex-direction: column; align-items: center; }
+.lg { position: relative; height: 128px; }
+.lg img { height: 100%; display: block; filter: drop-shadow(0 6px 16px rgba(0,0,0,.6)); }
+.lg .glint { position: absolute; inset: 0; -webkit-mask: url("../logo/camp-meeting.png") 0 0 / 100% 100%; mask: url("../logo/camp-meeting.png") 0 0 / 100% 100%; overflow: hidden; }
+.lg .glint::after { content: ""; position: absolute; top: 0; bottom: 0; width: 35%; background: linear-gradient(90deg, transparent, rgba(255,252,235,.85), transparent); transform: translateX(-150%) skewX(-18deg); }
+.lg .glint.go::after { animation: glint 1.6s ease-in-out both; }
+@keyframes glint { to { transform: translateX(400%) skewX(-18deg); } }
+.tag { margin-top: 6px; padding: 3px 10px; background: rgba(4,23,14,.72); border-bottom: 2px solid var(--gold);
+  font-weight: 700; font-size: 13px; letter-spacing: .24em; text-transform: uppercase; color: #fff; white-space: nowrap; }
+</style></head>
+<body>
+<div class="bug" id="bug" style="opacity:var(--o,.95)">
+  <div class="lg anim" style="--ain:zoomIn;--dur:1s"><img src="../logo/camp-meeting.png" alt=""><div class="glint" id="gl"></div></div>
+  <div class="tag anim" data-f="tag" style="--d:.5s;--ain:fadeIn"></div>
+</div>
+<script src="shared/brand.js"></script>
+<script>
+BRAND.bind({ tag: '-' });
+const bug = document.getElementById('bug'); bug.style.setProperty('--o', BRAND.q('opacity', '0.95'));
+const pos = BRAND.q('pos', 'tr');
+if (pos[0] === 'b') { bug.style.top = 'auto'; bug.style.bottom = '48px'; } if (pos[1] === 'l') { bug.style.right = 'auto'; bug.style.left = '64px'; }
+const sh = parseFloat(BRAND.q('shine', '20')), gl = document.getElementById('gl');
+if (sh > 0) setInterval(() => { gl.classList.remove('go'); void gl.offsetWidth; gl.classList.add('go'); }, sh * 1000);
+BRAND.start();
+</script>
+</body></html>

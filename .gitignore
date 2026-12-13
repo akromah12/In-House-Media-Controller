@@ -1,0 +1,5 @@
+# made by scripts/use-brand.sh from brands/<brand>
+/brand/
+/src-tauri/icons/
+/src-tauri/target/
+/src-tauri/gen/

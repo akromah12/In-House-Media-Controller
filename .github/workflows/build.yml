@@ -1,0 +1,82 @@
+# Builds both apps (ANZGAC and MGSDAC In House Media Controller) for Windows and Mac on GitHub's computers and puts
+# them on the repo's Releases page.
+#   Automatic: whenever the version in src-tauri/tauri.conf.json changes on main (e.g. 0.1.0 -> 0.1.1).
+#   By hand:   Actions tab > "Build installers" > Run workflow.
+# Windows: <app name>_<version>_x64-setup.exe     Mac: <app name>_<version>_universal.dmg (Apple Silicon and Intel, not signed)
+name: Build installers
+
+on:
+  push:
+    branches: [main]
+    paths: [src-tauri/tauri.conf.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-installers
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: src-tauri/tauri.conf.json
+          sparse-checkout-cone-mode: false
+      - id: v
+        run: echo "tag=v$(jq -r .version src-tauri/tauri.conf.json)" >> "$GITHUB_OUTPUT"
+      - name: Make the release (if it is not there yet)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" \
+            --notes "Download your church's Windows installer (.exe) or Mac installer (.dmg) below."
+
+  build:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        brand: [anz, mgs]
+        os: [windows-latest, macos-latest]
+        include:
+          - os: windows-latest
+            args: ""
+            files: src-tauri/target/release/bundle/nsis/*-setup.exe
+          - os: macos-latest
+            args: --target universal-apple-darwin
+            files: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ${{ matrix.brand }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Use the church's name, graphics and icons
+        shell: bash
+        run: bash scripts/use-brand.sh ${{ matrix.brand }}
+      - name: Build
+        shell: bash
+        run: |
+          npm install -g @tauri-apps/cli@^2
+          cd src-tauri
+          tauri build ${{ matrix.args }}
+      - name: Upload to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ needs.release.outputs.tag }}" ${{ matrix.files }} --clobber -R "$GITHUB_REPOSITORY"

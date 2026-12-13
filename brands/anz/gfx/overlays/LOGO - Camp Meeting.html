@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>LOGO - Camp Meeting</title>
+<link rel="stylesheet" href="shared/brand.css">
+<style>
+/* Full-screen Camp Meeting logo: "9th Annual Camp Meeting 2026 - Beyond Sight" lockup on a background.
+   v=anzgac (default) shows the lockup with the ANZGAC logo on top; v=camp shows the Camp Meeting lockup only.
+   bg=NAME background, bg=none for transparent (key over a camera). line=TEXT optional line under the logo. */
+.stage { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.halo { position: absolute; left: 50%; top: 50%; width: 1300px; height: 1000px; transform: translate(-50%, -50%);
+  background: radial-gradient(ellipse at center, rgba(255,194,61,.28), rgba(255,194,61,0) 62%); }
+.logo { position: relative; height: 840px; }
+.logo img { height: 100%; display: block; filter: drop-shadow(0 18px 50px rgba(0,0,0,.55)); }
+.camp .logo { height: 700px; }
+.logo .glint { position: absolute; inset: 0; -webkit-mask-size: 100% 100%; mask-size: 100% 100%; overflow: hidden; }
+.logo .glint::after { content: ""; position: absolute; top: 0; bottom: 0; width: 35%; left: 0;
+  background: linear-gradient(90deg, transparent, rgba(255,250,230,.85), transparent); transform: translateX(-150%) skewX(-18deg); }
+body.in .logo .glint::after { animation: glint 2.2s ease-in-out 1.4s both; }
+@keyframes glint { to { transform: translateX(400%) skewX(-18deg); } }
+.line { margin-top: 26px; font-weight: 700; font-size: 30px; letter-spacing: .3em; text-transform: uppercase; color: var(--gold); text-shadow: 0 4px 20px rgba(0,0,0,.6); }
+@keyframes riseIn { from { opacity: 0; transform: translateY(60px) scale(.92); filter: blur(14px); } to { opacity: 1; transform: none; filter: none; } }
+</style></head>
+<body>
+<div class="scene" id="scene">
+  <div class="bg anim" style="--ain:zoomIn;--dur:1.6s;--aout:fadeOut;--od:.4s"></div>
+  <canvas class="particles anim" style="--ain:fadeIn;--d:.6s;--dur:2s;--aout:fadeOut"></canvas>
+  <div class="shade"></div>
+</div>
+<div class="stage">
+  <div class="halo anim" style="--ain:fadeIn;--d:.5s;--dur:1.6s;--aout:fadeOut"></div>
+  <div class="logo anim" style="--ain:riseIn;--d:.35s;--dur:1.4s;--aout:zoomOut;--odur:.6s"><img id="lg" alt=""><div class="glint" id="gl"></div></div>
+  <div class="line anim" data-f="line" style="--d:1.3s"></div>
+</div>
+<script src="shared/brand.js"></script>
+<script>
+BRAND.bind({ line: '-' });
+const v = BRAND.q('v', 'anzgac'), src = v === 'camp' ? '../logo/camp-meeting.png' : '../logo/camp-meeting-anzgac-white.png';
+document.body.classList.toggle('camp', v === 'camp');
+document.getElementById('lg').src = src;
+const gl = document.getElementById('gl'); gl.style.webkitMaskImage = gl.style.maskImage = 'url("' + src + '")';
+if (BRAND.q('bg', '') === 'none') document.getElementById('scene').style.display = 'none';
+else { BRAND.setBg('Beyond Sight'); BRAND.particles(document.querySelector('.particles'), { colors: ['255,194,61', '245,241,230'], count: 30 }); }
+BRAND.start();
+</script>
+</body></html>

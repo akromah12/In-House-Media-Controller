@@ -1,0 +1,11 @@
+{
+  "key": "anz",
+  "app": "ANZGAC In House Media Controller",
+  "short": "ANZGAC",
+  "identifier": "org.anzgac.inhouse",
+  "publisher": "ANZGAC",
+  "port": 8197,
+  "event": "ANZGAC Camp Meeting 2026",
+  "theme": "Beyond Sight",
+  "campReveal": true
+}

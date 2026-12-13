@@ -1,0 +1,11 @@
+{
+  "key": "mgs",
+  "app": "MGSDAC In House Media Controller",
+  "short": "MGSDAC",
+  "identifier": "org.mgsdac.inhouse",
+  "publisher": "MGSDAC",
+  "port": 8199,
+  "event": "Melbourne-Ghana SDA Fellowship",
+  "theme": "",
+  "campReveal": false
+}

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>LOGO - Bug</title>
+<link rel="stylesheet" href="shared/brand.css">
+<style>
+/* Corner bug: ANZGAC flame in a square with the name beside it.
+   tag=TEXT (big line, default ANZGAC), sub=TEXT (small line, "-" hides), spin=SECONDS (0 = off), opacity=0.3-1, pos=tl|tr|bl|br */
+.bug{position:absolute;right:72px;top:60px;display:flex;flex-direction:row-reverse;align-items:center;gap:16px;perspective:600px}
+.face{flex:none;width:104px;height:104px;background:var(--chip);border-bottom:3px solid var(--gold);display:grid;place-items:center;position:relative;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.35);transform-style:preserve-3d}
+.face img{width:76%}
+.face img[src*="anzgac-flame"]{height:88px}
+.face.spin{animation:spin 1.6s var(--ease-out)}
+@keyframes spin{from{transform:rotateY(0)}to{transform:rotateY(360deg)}}
+.face .sweep::after{animation:shine 3s ease-in-out infinite;animation-delay:2s}
+.txt{text-align:right;text-shadow:0 2px 10px rgba(0,0,0,.75)}
+.tag{font-weight:800;font-size:30px;letter-spacing:.12em;line-height:1;text-transform:uppercase;color:#fff}
+.sub{margin-top:6px;font-weight:700;font-size:14px;letter-spacing:.22em;text-transform:uppercase;color:var(--gold)}
+.left .bug{flex-direction:row}.left .txt{text-align:left}
+</style></head>
+<body>
+<div class="bug" style="opacity:var(--o,0.92)">
+  <div class="face anim" id="face" style="--ain:pop;--dur:1s;--aout:popOut"><img src="../logo/anzgac-flame.png" alt=""><div class="sweep"></div></div>
+  <div class="txt anim" style="--d:.5s;--ain:fadeIn"><div class="tag" data-f="tag"></div><div class="sub" data-f="sub"></div></div>
+</div>
+<script src="shared/brand.js"></script>
+<script>
+BRAND.bind({tag:'ANZGAC', sub:'Camp Meeting 2026'});
+document.querySelector('.bug').style.setProperty('--o', BRAND.q('opacity','0.92'));
+const pos = BRAND.q('pos','tr'), bug = document.querySelector('.bug');
+if (pos[0]==='b'){bug.style.top='auto';bug.style.bottom='60px';} if (pos[1]==='l'){bug.style.right='auto';bug.style.left='72px';document.body.classList.add('left');}
+const sp = parseFloat(BRAND.q('spin','20'));
+if (sp>0) setInterval(()=>{const f=document.getElementById('face');f.classList.remove('spin');void f.offsetWidth;f.classList.add('spin');}, sp*1000);
+BRAND.start();</script>
+</body></html>

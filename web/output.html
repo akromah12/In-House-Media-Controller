@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Output</title>
+<!-- The hall screen. ?view=program (default): what the hall sees. ?view=preview: Program's background with Preview's content
+     (the Control window shows both, small). Layers, bottom to top: background -> logo loop -> main content -> lower third
+     -> ticker -> animation (stinger, logo opener). -->
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; cursor: none; }
+  body.small { cursor: default; }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; overflow: hidden; background: #000; }
+  .layer { position: absolute; inset: 0; }
+  .layer > * { position: absolute; inset: 0; width: 1920px; height: 1080px; border: 0; transition: opacity .6s ease; }
+  #bg img, #bg video { object-fit: cover; }
+  #main { transition: opacity .5s ease; }
+  #main.hidden { opacity: 0; }
+  .fading { opacity: 0 !important; }
+  .waiting { opacity: 0; }
+  /* brand wipe: panels sweep across, the change happens behind them */
+  #wipe { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  #wipe i { position: absolute; top: -10%; height: 120%; width: 70%; left: -80%; transform: skewX(-14deg); }
+  #wipe i:nth-child(1) { background: var(--w1, #0b6b35); }
+  #wipe i:nth-child(2) { background: var(--w2, #ffc23d); width: 8%; }
+  #wipe i:nth-child(3) { background: var(--w3, #04170e); }
+  #wipe.go i { animation: sweep 1.1s cubic-bezier(.7, 0, .3, 1) both; }
+  #wipe.go i:nth-child(2) { animation-delay: .06s; }
+  #wipe.go i:nth-child(3) { animation-delay: .12s; }
+  @keyframes sweep { 0% { left: -80%; } 45%, 55% { left: 10%; width: 90%; } 100% { left: 140%; } }
+  #note { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #ffffff55; font: 600 28px "Segoe UI", sans-serif; display: none; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bg" class="layer"></div>
+  <div id="loop" class="layer"></div>
+  <div id="main" class="layer"></div>
+  <div id="lt" class="layer"></div>
+  <div id="ticker" class="layer"></div>
+  <div id="fx" class="layer"></div>
+  <div id="wipe"><i></i><i></i><i></i></div>
+  <div id="note"></div>
+</div>
+<script src="common.js"></script>
+<script src="output.js"></script>
+</body>
+</html>

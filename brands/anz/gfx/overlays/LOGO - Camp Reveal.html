@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>LOGO - Camp Reveal</title>
+<link rel="stylesheet" href="shared/brand.css">
+<style>
+/* Animated Camp Meeting reveal: a beam of light opens and the Camp Meeting logo (same lockup as
+   "LOGO - Camp Meeting": ANZGAC + 9th Annual Camp Meeting + theme) wipes in through it with a glint. No text.
+   Transparent by default; bg=NAME for a full-screen opener. loop=SECONDS replays it. */
+.stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.beam { position: absolute; left: 50%; top: 0; bottom: 0; width: 1000px; transform: translateX(-50%);
+  background: radial-gradient(ellipse 45% 60% at 50% 50%, rgba(255,220,140,.55), rgba(255,194,61,.12) 45%, rgba(255,194,61,0) 70%); }
+.lock { position: relative; height: 840px; }
+.lock img { height: 100%; display: block; filter: drop-shadow(0 18px 50px rgba(0,0,0,.55)); }
+.lock .glint { position: absolute; inset: 0; -webkit-mask: url("../logo/camp-meeting-anzgac-white.png") 0 0 / 100% 100%; mask: url("../logo/camp-meeting-anzgac-white.png") 0 0 / 100% 100%; overflow: hidden; }
+.lock .glint::after { content: ""; position: absolute; top: 0; bottom: 0; width: 30%;
+  background: linear-gradient(90deg, transparent, rgba(255,252,235,.9), transparent); transform: translateX(-150%) skewX(-18deg); }
+body.in .lock .glint::after { animation: glint 1.8s ease-in-out 1.9s both; }
+@keyframes glint { to { transform: translateX(450%) skewX(-18deg); } }
+@keyframes beamIn { 0% { opacity: 0; transform: translateX(-50%) scaleX(.05); } 100% { opacity: 1; transform: translateX(-50%) scaleX(1); } }
+@keyframes lockIn { 0% { opacity: 1; clip-path: inset(-15% 50% -15% 50%); filter: blur(12px) brightness(2); transform: scale(1.08); } 100% { opacity: 1; clip-path: inset(-15% -15% -15% -15%); filter: none; transform: none; } }
+</style></head>
+<body>
+<div class="stage">
+  <div class="beam anim" style="--ain:beamIn;--d:.2s;--dur:1.2s;--aout:fadeOut;--od:.3s"></div>
+  <div class="lock anim" style="--ain:lockIn;--d:.7s;--dur:1.3s;--aout:zoomOut;--odur:.6s"><img src="../logo/camp-meeting-anzgac-white.png" alt=""><div class="glint"></div></div>
+</div>
+<script src="shared/brand.js"></script>
+<script>
+if (BRAND.has('bg') && BRAND.q('bg') !== 'none') document.body.style.background = 'url("../backgrounds/BG - ' + BRAND.q('bg') + '.png") center/cover';
+BRAND.start();
+const lp = parseFloat(BRAND.q('loop', '0'));
+if (lp > 0) setInterval(() => { BRAND.out(); setTimeout(() => { document.body.classList.remove('out'); void document.body.offsetWidth; document.body.classList.add('in'); }, 1400); }, lp * 1000);
+</script>
+</body></html>

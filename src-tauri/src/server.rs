@@ -1,0 +1,328 @@
+// The app's own small web server, on 127.0.0.1 only (other computers cannot reach it).
+//   /control.html, /output.html, ...   the app's pages (web/)
+//   /gfx/...                           the church's graphics (brand/gfx: overlays, fonts, backgrounds, logos)
+//   /brand.json                        the church's name and settings
+//   /__state      GET / POST           what Preview and the Output show (saved, so a restart comes back the same)
+//   /__events                          the same, pushed to the pages whenever it changes (server-sent events)
+//   /__displays                        the displays, and where the Output is
+//   /__output     POST                 put the Output on a display / full screen / show or hide it
+//   /__media                           the operator's pictures and videos (Documents/<app>/Hall Media); /__file/NAME serves one
+//   /__list?dir=backgrounds|overlays  the church's graphics by name
+//   /__bibleshow                       the verse BibleShow shows now (its Data output, Output\data1.xml)
+use serde_json::{json, Value};
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
+use std::time::Duration;
+use tauri::Manager;
+
+pub struct Ctx {
+    pub web: PathBuf,
+    pub brand: PathBuf,
+    pub conf: PathBuf,
+    pub media: PathBuf,
+    pub port: u16,
+    pub app: tauri::AppHandle,
+}
+
+// (change number, state as JSON); BELL wakes the /__events streams when it changes
+static STATE: Mutex<(u64, String)> = Mutex::new((0, String::new()));
+static BELL: Condvar = Condvar::new();
+
+const VIDEO: &[&str] = &["mp4", "m4v", "mov", "webm"];
+const IMAGE: &[&str] = &["png", "jpg", "jpeg", "webp", "gif"];
+const AUDIO: &[&str] = &["mp3", "m4a", "wav", "ogg"];
+
+pub fn start(ctx: Arc<Ctx>) -> std::io::Result<()> {
+    if let Ok(s) = fs::read_to_string(ctx.conf.join("state.json")) {
+        if let Ok(v) = serde_json::from_str::<Value>(&s) { STATE.lock().unwrap().1 = v.to_string(); }
+    }
+    let l = TcpListener::bind(("127.0.0.1", ctx.port))?;
+    thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            let c = ctx.clone();
+            thread::spawn(move || { let _ = handle(s, &c); });
+        }
+    });
+    Ok(())
+}
+
+// ------------------------------------------------------------------ request / response
+struct Req { method: String, path: String, query: String, headers: Vec<(String, String)>, len: u64 }
+impl Req {
+    fn header(&self, n: &str) -> Option<&str> { self.headers.iter().find(|(k, _)| k == n).map(|(_, v)| v.as_str()) }
+    fn q(&self, name: &str) -> String {
+        for part in self.query.split('&') {
+            let mut it = part.splitn(2, '=');
+            if it.next() == Some(name) { return decode(&it.next().unwrap_or("").replace('+', " ")); }
+        }
+        String::new()
+    }
+}
+fn decode(s: &str) -> String { percent_encoding::percent_decode_str(s).decode_utf8_lossy().to_string() }
+
+struct Out { s: TcpStream }
+impl Out {
+    fn send(&mut self, status: u16, ctype: &str, extra: &[(&str, String)], body: &[u8]) -> std::io::Result<()> {
+        let reason = match status { 200 => "OK", 206 => "Partial Content", 302 => "Found", 400 => "Bad Request", 403 => "Forbidden", 404 => "Not Found", 413 => "Payload Too Large", 416 => "Range Not Satisfiable", _ => "Error" };
+        let mut h = format!("HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n", status, reason, ctype, body.len());
+        for (k, v) in extra { h.push_str(&format!("{}: {}\r\n", k, v)); }
+        h.push_str("\r\n");
+        self.s.write_all(h.as_bytes())?;
+        self.s.write_all(body)?;
+        self.s.flush()
+    }
+    fn json(&mut self, v: &Value) -> std::io::Result<()> { self.send(200, "application/json; charset=utf-8", &[("Cache-Control", "no-store".into())], v.to_string().as_bytes()) }
+    fn status(&mut self, code: u16) -> std::io::Result<()> { self.send(code, "text/plain; charset=utf-8", &[], b"") }
+}
+
+fn read_req(r: &mut BufReader<TcpStream>) -> Option<Req> {
+    let mut line = String::new();
+    if r.read_line(&mut line).ok()? == 0 { return None; }
+    let mut p = line.split_whitespace();
+    let method = p.next()?.to_string();
+    let target = p.next()?.to_string();
+    let mut headers = Vec::new();
+    loop {
+        let mut l = String::new();
+        if r.read_line(&mut l).ok()? == 0 { break; }
+        let l = l.trim_end();
+        if l.is_empty() { break; }
+        if let Some((k, v)) = l.split_once(':') { headers.push((k.trim().to_ascii_lowercase(), v.trim().to_string())); }
+        if headers.len() > 100 { return None; }
+    }
+    let (raw, query) = match target.split_once('?') { Some((a, b)) => (a.to_string(), b.to_string()), None => (target.clone(), String::new()) };
+    let len = headers.iter().find(|(k, _)| k == "content-length").and_then(|(_, v)| v.parse().ok()).unwrap_or(0);
+    Some(Req { method, path: decode(&raw), query, headers, len })
+}
+
+fn body_json(r: &mut BufReader<TcpStream>, req: &Req, max: u64) -> Option<Value> {
+    if req.len > max { return None; }
+    let mut buf = vec![0u8; req.len as usize];
+    r.read_exact(&mut buf).ok()?;
+    serde_json::from_slice(&buf).ok()
+}
+
+fn handle(s: TcpStream, ctx: &Ctx) -> std::io::Result<()> {
+    s.set_read_timeout(Some(Duration::from_secs(30)))?;
+    let mut r = BufReader::new(s.try_clone()?);
+    let mut o = Out { s };
+    let req = match read_req(&mut r) { Some(q) => q, None => return Ok(()) };
+    if route(&req, &mut r, &mut o, ctx).is_err() { let _ = o.status(500); }
+    let _ = o.s.shutdown(Shutdown::Both);
+    Ok(())
+}
+
+fn route(req: &Req, r: &mut BufReader<TcpStream>, o: &mut Out, ctx: &Ctx) -> std::io::Result<()> {
+    let post = req.method == "POST";
+    // changes come only from the app's own pages (a web page in a browser on this computer cannot send this header)
+    if post && req.header("x-app") != Some("1") { return o.status(403); }
+    match req.path.as_str() {
+        "/" => o.send(302, "text/plain", &[("Location", "/control.html".into())], b""),
+        "/__state" if post => {
+            let v = match body_json(r, req, 8 << 20) { Some(v) => v, None => return o.status(400) };
+            let s = v.to_string();
+            { let mut g = STATE.lock().unwrap(); g.0 += 1; g.1 = s.clone(); }
+            BELL.notify_all();
+            let _ = fs::write(ctx.conf.join("state.json"), s);
+            o.json(&json!({ "ok": true }))
+        }
+        "/__state" => { let m = message(); o.send(200, "application/json; charset=utf-8", &[("Cache-Control", "no-store".into())], m.as_bytes()) }
+        "/__events" => events(o),
+        "/__displays" => { let v = displays(ctx); o.json(&v) }
+        "/__output" if post => {
+            let v = match body_json(r, req, 65536) { Some(v) => v, None => return o.status(400) };
+            let mut c = out_cfg(ctx);
+            if let (Some(c), Some(v)) = (c.as_object_mut(), v.as_object()) { for (k, x) in v { c.insert(k.clone(), x.clone()); } }
+            let _ = fs::write(ctx.conf.join("output.json"), c.to_string());
+            place_output(ctx);
+            o.json(&json!({ "ok": true, "output": c }))
+        }
+        // the church's backgrounds and graphics (for the Backgrounds tab)
+        "/__list" => {
+            let dir = req.q("dir");
+            if dir != "backgrounds" && dir != "overlays" { return o.status(404); }
+            let mut names: Vec<String> = fs::read_dir(ctx.brand.join("gfx").join(&dir)).map(|rd| rd.flatten().filter(|e| e.path().is_file()).map(|e| e.file_name().to_string_lossy().to_string()).collect()).unwrap_or_default();
+            names.sort();
+            o.json(&json!({ "items": names }))
+        }
+        "/__media" => { let v = media_list(&ctx.media); o.json(&v) }
+        "/__media/open" if post => { open_folder(&ctx.media); o.json(&json!({ "ok": true })) }
+        "/__bibleshow" => bibleshow(req, o),
+        p if p.starts_with("/__file/") => match one_name(&p[8..]) { Some(n) => stream_file(req, o, &ctx.media.join(n)), None => o.status(404) },
+        p if p.starts_with("/gfx/") => static_file(req, o, &ctx.brand.join("gfx"), &p[5..]),
+        "/brand.json" => static_file(req, o, &ctx.brand, "brand.json"),
+        p => static_file(req, o, &ctx.web, p),
+    }
+}
+
+// ------------------------------------------------------------------ state, pushed to the pages
+fn message() -> String {
+    let g = STATE.lock().unwrap();
+    format!("{{\"rev\":{},\"state\":{}}}", g.0, if g.1.is_empty() { "null" } else { g.1.as_str() })
+}
+fn events(o: &mut Out) -> std::io::Result<()> {
+    o.s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")?;
+    let mut seen = u64::MAX;
+    loop {
+        let rev = {
+            let g = STATE.lock().unwrap();
+            let g = if g.0 == seen { BELL.wait_timeout(g, Duration::from_secs(15)).unwrap().0 } else { g };
+            g.0
+        };
+        let line = if rev != seen { seen = rev; format!("data: {}\n\n", message()) } else { ": still here\n\n".to_string() };
+        o.s.write_all(line.as_bytes())?;
+        o.s.flush()?;
+    }
+}
+
+// ------------------------------------------------------------------ displays and the Output window
+fn out_cfg(ctx: &Ctx) -> Value {
+    fs::read_to_string(ctx.conf.join("output.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).filter(|v: &Value| v.is_object()).unwrap_or(json!({}))
+}
+fn mon_name(m: &tauri::Monitor) -> String { m.name().cloned().unwrap_or_default() }
+
+fn displays(ctx: &Ctx) -> Value {
+    let primary = ctx.app.primary_monitor().ok().flatten().map(|m| mon_name(&m));
+    let list: Vec<Value> = ctx.app.available_monitors().unwrap_or_default().iter().map(|m| {
+        let (p, s) = (m.position(), m.size());
+        json!({ "name": mon_name(m), "x": p.x, "y": p.y, "w": s.width, "h": s.height, "scale": m.scale_factor(), "main": primary.as_deref() == Some(mon_name(m).as_str()) })
+    }).collect();
+    let visible = ctx.app.get_webview_window("output").and_then(|w| w.is_visible().ok()).unwrap_or(false);
+    json!({ "displays": list, "output": out_cfg(ctx), "visible": visible, "os": if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "mac" } else { "other" } })
+}
+
+/// Output settings (output.json): display = name of the display, full = cover it (default: yes when there is a second
+/// display), show = false hides the Output. Without a chosen display it goes on the first display that is not the main one.
+pub fn place_output(ctx: &Ctx) {
+    let Some(w) = ctx.app.get_webview_window("output") else { return };
+    let c = out_cfg(ctx);
+    if c["show"].as_bool() == Some(false) { let _ = w.hide(); return; }
+    let mons = ctx.app.available_monitors().unwrap_or_default();
+    let primary = ctx.app.primary_monitor().ok().flatten().map(|m| mon_name(&m));
+    let want = c["display"].as_str().unwrap_or("");
+    let m = mons.iter().find(|m| !want.is_empty() && mon_name(m) == want)
+        .or_else(|| mons.iter().find(|m| Some(mon_name(m)) != primary))
+        .or_else(|| mons.first());
+    let Some(m) = m else { let _ = w.show(); return };
+    let full = c["full"].as_bool().unwrap_or(mons.len() > 1);
+    let (p, s) = (*m.position(), *m.size());
+    let _ = w.set_fullscreen(false);
+    if full {
+        let _ = w.set_position(tauri::PhysicalPosition::new(p.x, p.y));
+        let _ = w.set_size(tauri::PhysicalSize::new(s.width, s.height));
+        let _ = w.set_position(tauri::PhysicalPosition::new(p.x, p.y));   // again: moving to a display with other scaling can shift it
+        if cfg!(target_os = "macos") { let _ = w.set_fullscreen(true); }   // Mac: hides the menu bar on that display
+    } else {
+        let _ = w.set_size(tauri::PhysicalSize::new(s.width / 2, s.height / 2));
+        let _ = w.set_position(tauri::PhysicalPosition::new(p.x + (s.width / 4) as i32, p.y + (s.height / 4) as i32));
+    }
+    let _ = w.show();
+}
+
+pub fn watch_displays(ctx: Arc<Ctx>) {
+    thread::sleep(Duration::from_millis(600));
+    place_output(&ctx);
+    // the displays as one line: changes when one is plugged in, taken away, moved or set to another size
+    fn sig(ctx: &Ctx) -> String {
+        ctx.app.available_monitors().unwrap_or_default().iter()
+            .map(|m| format!("{}@{},{} {}x{};", mon_name(m), m.position().x, m.position().y, m.size().width, m.size().height)).collect()
+    }
+    let mut last = sig(&ctx);
+    loop {
+        thread::sleep(Duration::from_secs(3));
+        let now = sig(&ctx);
+        if now != last { thread::sleep(Duration::from_secs(1)); place_output(&ctx); last = sig(&ctx); }
+    }
+}
+
+// ------------------------------------------------------------------ files
+fn ext_of(p: &Path) -> String { p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default() }
+fn one_name(s: &str) -> Option<String> {
+    let n = s.trim();
+    if n.is_empty() || n.contains('/') || n.contains('\\') || n.contains(':') || n.starts_with('.') { None } else { Some(n.to_string()) }
+}
+fn ctype(p: &Path) -> &'static str {
+    match ext_of(p).as_str() {
+        "html" | "htm" => "text/html; charset=utf-8", "js" => "application/javascript; charset=utf-8", "css" => "text/css; charset=utf-8",
+        "json" => "application/json; charset=utf-8", "svg" => "image/svg+xml", "png" => "image/png", "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp", "gif" => "image/gif", "ttf" => "font/ttf", "otf" => "font/otf", "woff" => "font/woff", "woff2" => "font/woff2",
+        "mp4" | "m4v" => "video/mp4", "mov" => "video/quicktime", "webm" => "video/webm",
+        "mp3" => "audio/mpeg", "m4a" => "audio/mp4", "wav" => "audio/wav", "ogg" => "audio/ogg", "txt" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+fn static_file(req: &Req, o: &mut Out, root: &Path, rel: &str) -> std::io::Result<()> {
+    let mut p = root.to_path_buf();
+    for seg in rel.split('/').filter(|s| !s.is_empty()) {
+        if seg == ".." || seg.contains('\\') || seg.contains(':') { return o.status(404); }
+        p.push(seg);
+    }
+    if !p.is_file() { return o.status(404); }
+    if VIDEO.contains(&ext_of(&p).as_str()) { return stream_file(req, o, &p); }
+    let bytes = fs::read(&p)?;
+    o.send(200, ctype(&p), &[("Cache-Control", "no-cache".into())], &bytes)
+}
+/// videos and big files in parts (the video player asks for byte ranges)
+fn stream_file(req: &Req, o: &mut Out, fp: &Path) -> std::io::Result<()> {
+    if !fp.is_file() { return o.status(404); }
+    let mut f = fs::File::open(fp)?;
+    let len = f.metadata()?.len();
+    if len == 0 { return o.status(404); }
+    let (mut start, mut end, mut partial) = (0u64, len - 1, false);
+    if let Some(rg) = req.header("range").and_then(|v| v.strip_prefix("bytes=")) {
+        let (a, b) = rg.split_once('-').unwrap_or((rg, ""));
+        if !a.is_empty() { start = a.parse().unwrap_or(0); if !b.is_empty() { end = b.parse().unwrap_or(len - 1); } }
+        else if !b.is_empty() { start = len.saturating_sub(b.parse().unwrap_or(0)); }
+        partial = true;
+    }
+    end = end.min(start + 8 * 1048576 - 1).min(len - 1);
+    if !partial && end < len - 1 { partial = true; }
+    if start > end { return o.status(416); }
+    let count = end - start + 1;
+    let mut h = format!("HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nCache-Control: no-cache\r\nConnection: close\r\n",
+        if partial { "206 Partial Content" } else { "200 OK" }, ctype(fp), count);
+    if partial { h.push_str(&format!("Content-Range: bytes {}-{}/{}\r\n", start, end, len)); }
+    h.push_str("\r\n");
+    o.s.write_all(h.as_bytes())?;
+    use std::io::Seek;
+    f.seek(std::io::SeekFrom::Start(start))?;
+    std::io::copy(&mut f.take(count), &mut o.s)?;
+    Ok(())
+}
+fn media_list(dir: &Path) -> Value {
+    let mut items: Vec<Value> = Vec::new();
+    if let Ok(rd) = fs::read_dir(dir) {
+        let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
+        files.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default());
+        for p in files {
+            let e = ext_of(&p);
+            let kind = if VIDEO.contains(&e.as_str()) { "video" } else if IMAGE.contains(&e.as_str()) { "image" } else if AUDIO.contains(&e.as_str()) { "audio" } else { continue };
+            let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            if name.starts_with('.') { continue; }
+            items.push(json!({ "name": name, "kind": kind }));
+        }
+    }
+    json!({ "folder": dir.to_string_lossy(), "items": items })
+}
+fn open_folder(p: &Path) {
+    let _ = fs::create_dir_all(p);
+    let prog = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    let _ = std::process::Command::new(prog).arg(p).spawn();
+}
+
+/// BibleShow's Data output writes the verse it shows to Output\data1.xml (data2-4: more BibleShow windows); the newest is sent.
+/// d = the Output folder, when BibleShow keeps it somewhere else.
+fn bibleshow(req: &Req, o: &mut Out) -> std::io::Result<()> {
+    let d = req.q("d");
+    let dir = PathBuf::from(if d.trim().is_empty() { r"C:\BibleShow5\Output" } else { d.trim() });
+    let newest = (1..=4).map(|n| dir.join(format!("data{}.xml", n)))
+        .filter_map(|f| fs::metadata(&f).and_then(|m| m.modified()).ok().map(|t| (t, f))).max_by_key(|x| x.0);
+    match newest.and_then(|(_, f)| fs::read_to_string(f).ok()) {
+        Some(x) => o.send(200, "text/xml; charset=utf-8", &[("Cache-Control", "no-store".into())], x.trim_start_matches('\u{feff}').as_bytes()),
+        None => o.status(404),
+    }
+}
