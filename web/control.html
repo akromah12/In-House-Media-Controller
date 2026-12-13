@@ -82,14 +82,16 @@
         <button class="btn btn-danger" id="rdGo" title="The cue in Preview out (Take)"><i class="bi bi-play-fill"></i> Go</button>
         <span class="hint m-0" id="rdNow"></span>
         <div class="ms-auto btn-row m-0">
+          <span class="rdpickw"><i class="bi bi-search"></i><input class="form-control form-control-sm rdpick" id="rdPick" autocomplete="off" spellcheck="false" placeholder="Add: pick or type to find..." title="Add something you have prepared: a lower third, a song, a scripture, a presentation, an announcement, a graphic, a video, music"><div class="rdpicklist" id="rdPickList" style="display:none"></div></span>
           <button class="btn btn-sm btn-outline-secondary" id="rdSets" title="Add every song of the set list and every scripture of the Bible set list"><i class="bi bi-list-ol"></i> Add the set lists</button>
+          <button class="btn btn-sm btn-primary" id="rdNew" title="Add a lower third, a speaker with photo, an announcement, a graphic or a heading"><i class="bi bi-plus-lg"></i> Add</button>
           <button class="btn btn-sm btn-outline-secondary" id="rdAdd" title="Add what is in Preview now as a cue"><i class="bi bi-plus-lg"></i> Add Preview as a cue</button>
           <button class="btn btn-sm btn-outline-secondary" id="rdNote" title="A heading or a note (it shows nothing)"><i class="bi bi-type"></i> Add a heading</button>
           <button class="btn btn-sm btn-outline-secondary" id="rdClear"><i class="bi bi-x-lg"></i> Clear</button>
         </div>
       </div>
       <div class="rundown" id="rdList"></div>
-      <p class="hint">Plan the service once: set something up in Preview (a song, a verse, a slide, an announcement, a lower third, a background), then <b>Add Preview as a cue</b>. During the service: <b>Next</b> puts the next cue in Preview, <b>Go</b> (or <kbd>Enter</kbd>) takes it out. Each cue, like the livestream rundown: <b>P</b> puts it in Preview, ▶ sends it out now, <b>H</b> takes it off; with more than one hall screen (Screens), the <i class="bi bi-display"></i> button picks which screens it goes to (all by default). Drag cues to reorder; double-click the name to rename.</p>
+      <p class="hint">Plan the service once: set something up in Preview (a song, a verse, a slide, an announcement, a lower third, a background), then <b>Add Preview as a cue</b>. Or <b>Add</b> a lower third, a speaker / guest with photo, an announcement or a graphic straight away; the pencil changes a cue (if it is up, the screen changes too). A lower third never hides what is on another overlay: if its overlay is taken (the logo bug, the ticker), it goes on the next free one. During the service: <b>Next</b> puts the next cue in Preview, <b>Go</b> (or <kbd>Enter</kbd>) takes it out. Each cue, like the livestream rundown: <b>P</b> puts it in Preview, ▶ sends it out now, <b>H</b> takes it off; with more than one hall screen (Screens), the <i class="bi bi-display"></i> button picks which screens it goes to (all by default). Drag cues to reorder; double-click the name to rename.</p>
     </div>
 
     <div class="tab" id="t-lyrics">
@@ -197,7 +199,7 @@
       </div>
       <label class="d-block mt-2">Details <textarea id="anBody" rows="3" class="form-control form-control-sm"></textarea></label>
       <div class="grid2 mt-2">
-        <label>Date <input id="anDate" class="form-control form-control-sm" placeholder="- = none"></label>
+        <label>Date <span class="input-group input-group-sm"><input id="anDate" class="form-control form-control-sm" placeholder="- = none"><button class="btn btn-outline-secondary" data-when="#anDate" title="Pick a date and time"><i class="bi bi-calendar-event"></i></button></span></label>
         <label>Place <input id="anPlace" class="form-control form-control-sm" placeholder="- = none"></label>
       </div>
       <div class="d-flex gap-2 mt-2">
@@ -225,10 +227,19 @@
       <div class="pob" data-sec="lt"></div>
       <div class="toolbar">
         <label>Kind <select id="ltKind" class="form-select form-select-sm">
-          <option value="speaker">Speaker</option><option value="program">Program item</option>
+          <option value="speaker">Speaker</option><option value="photo">Speaker / guest with photo</option><option value="program">Program item</option>
           <option value="upnext">Up Next</option><option value="custom">Custom</option></select></label>
       </div>
       <div id="ltFields" class="grid2"></div>
+      <div id="ltPhoto" class="ltphoto" style="display:none"></div>
+      <div class="toolbar mt-2">
+        <button class="btn btn-sm btn-outline-secondary" id="ltSave"><i class="bi bi-plus-lg"></i> Save to the list</button>
+        <button class="btn btn-sm btn-primary" id="ltUpd" style="display:none"><i class="bi bi-check-lg"></i> Update <span></span></button>
+        <button class="btn btn-sm btn-link" id="ltNew" style="display:none">New</button>
+        <button class="btn btn-sm btn-outline-secondary ms-auto" id="ltRd"><i class="bi bi-list-ol"></i> Add to the rundown</button>
+      </div>
+      <h6 class="mt-3">Lower thirds, speakers and guests <span class="text-body-secondary small">click one for Preview</span></h6>
+      <div class="list" id="ltList"></div>
     </div>
 
     <div class="tab" id="t-ticker">

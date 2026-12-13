@@ -369,7 +369,7 @@ fn stream_file(req: &Req, o: &mut Out, fp: &Path) -> std::io::Result<()> {
     Ok(())
 }
 /// Hall Media's own folders; files straight in Hall Media still work (older installs)
-pub const MEDIA_DIRS: &[&str] = &["Backgrounds", "Logos", "Music", "Videos", "Stingers"];
+pub const MEDIA_DIRS: &[&str] = &["Backgrounds", "Logos", "Photos", "Music", "Videos", "Stingers"];
 fn media_kind(p: &Path) -> Option<&'static str> {
     let e = ext_of(p);
     if VIDEO.contains(&e.as_str()) { Some("video") } else if IMAGE.contains(&e.as_str()) { Some("image") } else if AUDIO.contains(&e.as_str()) { Some("audio") } else { None }
@@ -401,11 +401,11 @@ fn media_list(dir: &Path) -> Value {
 /// Add files: the operator picks files anywhere; each is copied into its folder (pictures: Backgrounds, or Logos when
 /// to = Logos; music: Music; videos: Videos). A name already there gets " (2)".
 fn media_add(dir: &Path, to: &str) -> Value {
-    let what = match to { "Logos" => "Pictures", "Music" => "Music", "Videos" | "Stingers" => "Videos", _ => "" };
+    let what = match to { "Logos" | "Photos" => "Pictures", "Music" => "Music", "Videos" | "Stingers" => "Videos", _ => "" };
     let mut added: Vec<String> = Vec::new();
     for p in crate::slides::pick_many(what) {
         let Some(kind) = media_kind(&p) else { continue };
-        let sub = match kind { "audio" => "Music", "video" => if to == "Stingers" { "Stingers" } else { "Videos" }, _ => if to == "Logos" { "Logos" } else { "Backgrounds" } };
+        let sub = match kind { "audio" => "Music", "video" => if to == "Stingers" { "Stingers" } else { "Videos" }, _ => match to { "Logos" => "Logos", "Photos" => "Photos", _ => "Backgrounds" } };
         let d = dir.join(sub); let _ = fs::create_dir_all(&d);
         let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
         let ext = ext_of(&p);

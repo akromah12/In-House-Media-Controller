@@ -16,6 +16,7 @@
      live:     null | { song, items, index, credit, on }  the app's own song on the screen (lyrics.js items; index = the slide)
      setlist:  [song names]  this service's songs, in order
      bibleList: [{ref, text, version, at}]  this service's scriptures, in order (the Bible tab's set list)
+     ltList:   [{id, label, kind, fields, photo?}]  saved lower thirds and speakers / guests (Lower third section)
      rundown:  [{id, label, head?, cue: {main, bg, ov, music, song}}]  the program rundown (Rundown section)
      annList / videoList / musicList: the announcement, video and music set lists
      vplay: the program video (src, paused, pos at time at, vol, muted, loop); music: the song playing (same, played by Control)
@@ -35,6 +36,7 @@
     setlist: [],
     bibleList: [],
     rundown: [],
+    ltList: [],
     annList: [], videoList: [], musicList: [],
     vplay: null, music: null, held: {},
     settings: { lyrics: 'app', bible: 'app', two: true, ld: '127.0.0.1:4000', bs: '', stinger: true, ownBg: false, foot: {}, designs: {}, bug: { src: '', pos: 'tr', size: 12, alpha: 100 }, st: { pick: 1, own: {} }, gfx: {}, church: {} },

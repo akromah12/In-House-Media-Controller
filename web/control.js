@@ -507,23 +507,121 @@
   const anSaved = store.get('announce', {});
   for (const [k, id] of Object.entries(anIds)) { $(id).value = anSaved[k] || ''; $(id).oninput = () => { anSaved[k] = $(id).value; store.set('announce', anSaved); }; }
 
-  // ---------- lower thirds
+  // ---------- lower thirds: the form (kind + words; a photo for a speaker / guest), the saved list (state.ltList), the rundown
   const LTF = {
     speaker: [['name', 'Name'], ['title', 'Role / title']],
+    photo: [['name', 'Name'], ['title', 'Role / title'], ['topic', 'Topic (- = none)'], ['label', 'Small label above (- = none)']],
     program: [['label', 'Label (e.g. Now)'], ['program', 'Program item'], ['sub', 'Second line']],
     upnext: [['label', 'Label (e.g. Up Next)'], ['title', 'What is next'], ['detail', 'Who / details'], ['time', 'Time (- = none)']],
     custom: [['label', 'Label (- = none)'], ['line1', 'First line'], ['line2', 'Second line']],
   };
+  const LTKN = { speaker: 'Speaker', photo: 'Speaker / guest', program: 'Program', upnext: 'Up Next', custom: 'Custom' };
   const ltVals = store.get('lt', {});
+  let ltEdit = null;                                   // the saved one being edited (its id)
+  // photos: Hall Media › Photos (and Logos); allMedia is filled further down, so this waits for it
+  const photos = () => { try { return allMedia.filter(i => (i.folder === 'Photos' || i.folder === 'Logos') && i.kind === 'image'); } catch (e) { return []; } };
+  const photoOpts = cur => '<option value="">No photo (the outline)</option>' + photos().map(i => `<option value="${esc(i.name)}">${esc(i.file || i.name)}</option>`).join('')
+    + (cur && !photos().some(i => i.name === cur) ? `<option value="${esc(cur)}">${esc(cur.split('/').pop())}</option>` : '');
+  const addPhoto = async () => { const r = await APP.post('/__media/add?to=Photos'); if (r && r.added && r.added.length) { await loadBgs(); toast('Photo added'); return r.added[0]; } return null; };
+  const fieldRow = (f, l, v, attr) => f === 'time'
+    ? `<label>${esc(l)}<span class="input-group input-group-sm"><input class="form-control form-control-sm" ${attr}="${f}" value="${esc(v || '')}"><button class="btn btn-outline-secondary" data-when="" data-mode="time" title="Pick a time"><i class="bi bi-clock"></i></button></span></label>`
+    : `<label>${esc(l)}<input class="form-control form-control-sm" ${attr}="${f}" value="${esc(v || '')}"></label>`;
   const ltForm = () => {
     const k = $('#ltKind').value, v = ltVals[k] = ltVals[k] || {};
-    $('#ltFields').innerHTML = LTF[k].map(([f, l]) => `<label>${esc(l)}<input class="form-control form-control-sm" data-f="${f}" value="${esc(v[f] || '')}"></label>`).join('');
+    $('#ltFields').innerHTML = LTF[k].map(([f, l]) => fieldRow(f, l, v[f], 'data-f')).join('');
     $$('#ltFields input').forEach(i => i.oninput = () => { v[i.dataset.f] = i.value; store.set('lt', ltVals); });
+    ltPhotoDraw();
     store.set('ltKind', k);
   };
+  function ltPhotoDraw() {
+    const box = $('#ltPhoto'), k = $('#ltKind').value;
+    box.style.display = k === 'photo' ? '' : 'none'; if (k !== 'photo') return;
+    const v = ltVals.photo = ltVals.photo || {};
+    box.innerHTML = `<img class="ltph" alt=""><label class="flex-grow-1">Photo <select class="form-select form-select-sm" id="ltPh">${photoOpts(v.photo)}</select></label>
+      <button class="btn btn-sm btn-primary" id="ltPhAdd"><i class="bi bi-folder2-open"></i> Choose a photo&hellip;</button>`;
+    $('#ltPh').value = v.photo || '';
+    const img = box.querySelector('.ltph'), show = () => { img.style.visibility = v.photo ? '' : 'hidden'; if (v.photo) img.src = APP.media(v.photo); };
+    img.onerror = () => { img.style.visibility = 'hidden'; }; show();
+    $('#ltPh').onchange = e => { v.photo = e.target.value; store.set('lt', ltVals); show(); };
+    $('#ltPhAdd').onclick = async e => { e.preventDefault(); const n = await addPhoto(); if (n) { v.photo = n; store.set('lt', ltVals); ltPhotoDraw(); } };
+  }
+  document.addEventListener('bgs', () => { if ($('#ltKind').value === 'photo') ltPhotoDraw(); });
   $('#ltKind').value = store.get('ltKind', 'speaker'); $('#ltKind').onchange = ltForm; ltForm();
-  // an empty field is hidden ('-'), never the graphic's sample text
-  const ltItem = kind => ({ kind: 'lt', lt: { kind, fields: Object.fromEntries(LTF[kind].map(([f]) => [f, ((ltVals[kind] || {})[f] || '').trim() || '-'])) } });
+  // the overlay item; an empty field is hidden ('-'), never the graphic's sample text
+  const ltMake = (kind, v) => {
+    v = v || {}; const f = Object.fromEntries(LTF[kind].map(([k]) => [k, (v[k] || '').trim() || '-']));
+    if (kind === 'photo' && v.photo) f.photo = APP.media(v.photo);
+    return { kind: 'lt', lt: { kind, fields: f } };
+  };
+  const ltItem = kind => ltMake(kind, ltVals[kind]);
+  // a saved one: { id, kind, fields, photo }
+  const ltObj = x => ltMake(x.kind, Object.assign({}, x.fields, { photo: x.photo }));
+  const ltLabel = x => (LTF[x.kind] || []).map(([k]) => (x.fields || {})[k]).filter(v => v && v.trim() && v.trim() !== '-').slice(0, 2).join(' · ') || LTKN[x.kind];
+  function ltFromForm() {
+    const k = $('#ltKind').value, v = ltVals[k] || {};
+    const x = { kind: k, fields: Object.fromEntries(LTF[k].map(([f]) => [f, (v[f] || '').trim()])) };
+    if (k === 'photo' && v.photo) x.photo = v.photo;
+    return x;
+  }
+  const ltEmpty = x => !Object.values(x.fields).some(Boolean);
+  function ltLoad(x) { $('#ltKind').value = x.kind; ltVals[x.kind] = Object.assign({}, x.fields, x.photo ? { photo: x.photo } : {}); store.set('lt', ltVals); ltForm(); }
+  function ltEditSet(id) {
+    ltEdit = id;
+    $('#ltUpd').style.display = id ? '' : 'none'; $('#ltNew').style.display = id ? '' : 'none'; $('#ltSave').style.display = id ? 'none' : '';
+    const x = id && (APP.state.ltList || []).find(y => y.id === id);
+    $('#ltUpd span').textContent = x ? '"' + ltLabel(x) + '"' : '';
+    ltDrawn = ''; drawLtList(APP.state);
+  }
+  $('#ltSave').onclick = () => {
+    const x = ltFromForm(); if (ltEmpty(x)) return toast('Type the words first', 'info');
+    x.id = Date.now(); APP.change(s => { s.ltList.push(x); }); toast('Saved: ' + ltLabel(x));
+  };
+  // Update: the saved one changes, and so does the graphic if it is up (Preview or the hall screen), like Update in the livestream app
+  $('#ltUpd').onclick = () => {
+    if (!ltEdit) return;
+    const x = Object.assign(ltFromForm(), { id: ltEdit });
+    APP.change(s => { const i = s.ltList.findIndex(y => y.id === ltEdit); if (i < 0) return; const old = ltObj(s.ltList[i]); s.ltList[i] = x; ovSwap(s, old, ltObj(x)); });
+    toast('Updated: ' + ltLabel(x)); ltEditSet(null);
+  };
+  $('#ltNew').onclick = () => ltEditSet(null);
+  $('#ltRd').onclick = () => {
+    const x = ltFromForm(); if (ltEmpty(x)) return toast('Type the words first', 'info');
+    rdPush([ltCue(x, 0)]); toast('Added to the rundown: ' + ltLabel(x));
+  };
+  let ltDrawn = '';
+  function drawLtList(s) {
+    const L = s.ltList || [], key = JSON.stringify(L) + '|' + ltEdit + '|' + JSON.stringify(s.program.ov) + JSON.stringify(s.preview.ov);
+    if (key === ltDrawn) return; ltDrawn = key;
+    const box = $('#ltList');
+    box.innerHTML = L.length ? '' : '<div class="empty">Nothing saved yet. Type a lower third above, then <b>Save to the list</b>: speakers and guests (with their photo), program items, Up Next...</div>';
+    L.forEach(x => {
+      const it = ltObj(x), j = JSON.stringify(it);
+      const on = s.program.ov.some(o => o && JSON.stringify(o) === j), pv = s.preview.ov.some(o => o && JSON.stringify(o) === j);
+      const d = document.createElement('div'); d.className = 'it ltit' + (x.id === ltEdit ? ' on' : '');
+      d.innerHTML = (x.photo ? `<img class="ltth" src="${esc(APP.media(x.photo))}" alt="">` : `<i class="bi bi-${x.kind === 'photo' ? 'person-square' : x.kind === 'upnext' ? 'skip-forward' : x.kind === 'program' ? 'list-ul' : 'person-badge'} ltic"></i>`)
+        + `<span><b>${esc(ltLabel(x))}</b> <small class="text-body-secondary">${esc(LTKN[x.kind] || '')}${on ? ' · <b class="text-danger">on the hall screen</b>' : pv ? ' · in Preview' : ''}</small></span>`
+        + `<button class="btn btn-sm btn-outline-primary" data-a="pv" title="To Preview">P</button><button class="btn btn-sm btn-danger" data-a="out" title="Out now"><i class="bi bi-play-fill"></i></button>`
+        + `<button class="btn btn-sm btn-outline-secondary" data-a="hide" title="Take it off"${on ? '' : ' disabled'}>H</button>`
+        + `<button class="btn btn-sm btn-outline-secondary" data-a="ed" title="Edit"><i class="bi bi-pencil"></i></button>`
+        + `<button class="btn btn-sm btn-outline-secondary" data-a="rd" title="Add to the rundown"><i class="bi bi-list-ol"></i></button>`
+        + `<button class="btn btn-sm btn-outline-secondary" data-a="x" title="Delete"><i class="bi bi-trash"></i></button>`;
+      const img = d.querySelector('.ltth'); if (img) img.onerror = () => { img.style.visibility = 'hidden'; };
+      d.onclick = async e => {
+        const b = e.target.closest('button'), a = b ? b.dataset.a : 'pv';
+        if (a === 'pv') { ltLoad(x); return ovPut(ltObj(x), ovCh('lt') - 1, false); }
+        if (a === 'out') return ovPut(ltObj(x), ovCh('lt') - 1, true);
+        if (a === 'hide') return APP.change(t => { t.program.ov.forEach((o, i) => { if (o && JSON.stringify(o) === j) t.program.ov[i] = null; }); });
+        if (a === 'ed') { ltLoad(x); return ltEditSet(x.id); }
+        if (a === 'rd') { rdPush([ltCue(x, 0)]); return toast('Added to the rundown: ' + ltLabel(x)); }
+        if (a === 'x' && await ask('Delete "' + ltLabel(x) + '"?', 'It is taken out of the list (the rundown keeps its own copy).', 'Delete')) {
+          if (ltEdit === x.id) ltEditSet(null);
+          APP.change(t => { t.ltList = t.ltList.filter(y => y.id !== x.id); });
+        }
+      };
+      box.appendChild(d);
+    });
+  }
+  APP.onState(drawLtList);
 
   // ---------- ticker
   const tk = store.get('ticker', { label: '', items: '', speed: 'normal' });
@@ -535,7 +633,7 @@
   const OVNAME = { lt: 'Lower third', ticker: 'Ticker', bug: 'Logo bug', spin: 'Spinning logo' };
   const OVDEF = { lt: 1, ticker: 2, bug: 3, spin: 4 };
   const ovCh = sec => store.get('ov.' + sec, OVDEF[sec]);            // which overlay a section uses (1-4)
-  const ovDesc = o => !o ? '' : o.kind === 'lt' ? (({ speaker: 'Speaker', program: 'Program', upnext: 'Up Next', custom: 'Custom' })[o.lt.kind] || '') + ': ' + Object.values(o.lt.fields).filter(v => v && v !== '-').slice(0, 2).join(' · ')
+  const ovDesc = o => !o ? '' : o.kind === 'lt' ? (({ speaker: 'Speaker', photo: 'Speaker', program: 'Program', upnext: 'Up Next', custom: 'Custom' })[o.lt.kind] || '') + ': ' + Object.values(o.lt.fields).filter(v => v && v !== '-').slice(0, 2).join(' · ')
     : o.kind === 'ticker' ? o.items.split('\n')[0] : o.kind === 'bug' ? (o.src ? decodeURIComponent(o.src.split('/').pop()) : 'church logo') : '';
   const ovItem = sec => sec === 'lt' ? ltItem($('#ltKind').value) : sec === 'ticker' ? tkItem() : sec === 'bug' ? Object.assign({ kind: 'bug' }, clone(APP.state.settings.bug)) : { kind: 'spin' };
   const ovNeed = sec => { tab(sec); toast('Type the ticker lines first', 'info'); };
@@ -943,14 +1041,16 @@
   // ---------- program rundown: cues made from Preview; Next = the next cue to Preview, Go = Take
   const rdIcon = c => { const m = c.main; if (!m && c.music) return 'music-note-list'; if (!m && c.bg && c.bg.kind === 'video') return 'film'; return m ? ({ lyrics: 'music-note-beamed', bible: 'book', slide: 'easel2', announce: 'megaphone', screen: 'window-fullscreen' })[m.type] || 'collection-play'
     : (c.ov || []).some(Boolean) ? ({ lt: 'person-badge', ticker: 'newspaper', bug: 'stars', spin: 'stars' })[(c.ov || []).find(Boolean).kind] : c.bg ? 'image' : 'dot'; };
-  const rdDesc = c => [c.main ? what(c.main) : '', ...(c.ov || []).map((o, i) => o ? 'Overlay ' + (i + 1) + ': ' + OVNAME[o.kind] : '').filter(Boolean), c.music ? 'Music: ' + c.music.name : '', c.bg ? 'Background: ' + (c.bg.name || c.bg.kind) : ''].filter(Boolean).join(' · ');
+  const rdDesc = c => [c.main ? what(c.main) : '', ...(c.ov || []).map((o, i) => o ? (c.lt && !c.at ? (LTKN[c.lt.kind] || 'Lower third') + ' (its overlay)' : 'Overlay ' + (i + 1) + ': ' + OVNAME[o.kind]) : '').filter(Boolean), c.music ? 'Music: ' + c.music.name : '', c.bg ? 'Background: ' + (c.bg.name || c.bg.kind) : ''].filter(Boolean).join(' · ');
   let rdAt = store.get('rdAt', -1), rdLive = store.get('rdLive', -1);
   async function rdCue(i) {
     const R = APP.state.rundown, it = R[i]; if (!it || it.head) return;
     rdAt = i; store.set('rdAt', i);
     const c = it.cue;
+    const moved = [];
     if (c.song && APP.state.settings.lyrics !== 'ld' && (!APP.state.live || APP.state.live.song !== c.song)) await openSong(c.song);
-    await APP.change(s => { s.preview.to = it.to && it.to.length ? clone(it.to) : null; if (c.main) s.preview.main = clone(c.main); if (c.bg) s.preview.bg = clone(c.bg); if (c.music) s.preview.music = clone(c.music); (c.ov || []).forEach((o, j) => { if (o) s.preview.ov[j] = clone(o); }); });
+    await APP.change(s => { s.preview.to = it.to && it.to.length ? clone(it.to) : null; if (c.main) s.preview.main = clone(c.main); if (c.bg) s.preview.bg = clone(c.bg); if (c.music) s.preview.music = clone(c.music); (c.ov || []).forEach((o, j) => { if (!o) return; const w = c.lt && !c.at ? ovCh('lt') - 1 : j, k = ovSlot(s, w, o); if (k !== w) moved.push([w, k]); s.preview.ov[k] = clone(o); }); });
+    moved.forEach(([w, k]) => toast('Overlay ' + (w + 1) + ' is in use: this goes on overlay ' + (k + 1), 'info'));
     drawRundown(APP.state);
   }
   const rdNext = () => { const R = APP.state.rundown; let i = rdAt; do { i++; } while (i < R.length && R[i].head); if (i < R.length) rdCue(i); else toast('That was the last cue', 'info'); };
@@ -978,6 +1078,57 @@
     rdPush([...head(a, 'Songs'), ...head(b, 'Scriptures'), ...head(c, 'Announcements'), ...head(v, 'Videos'), ...head(m, 'Music')]);
     toast('Added the set lists to the rundown');
   };
+  // Pick from a list: everything already prepared in the other sections, in one dropdown; choosing one adds it
+  const rdPickSrc = () => {
+    const s = APP.state, set = s.setlist || [];
+    const g = [
+      ['Lower thirds, speakers and guests', (s.ltList || []).map(x => [ltLabel(x), () => ltCue(x, 0)])],
+      ['Songs: the set list', set.map(n => [short(n), () => songCue(n)])],
+      ['Songs: all', songs.filter(x => !set.includes(x.name || x)).map(x => { const n = x.name || x; return [short(n), () => songCue(n)]; })],
+      ['Scriptures (Bible set list)', (s.bibleList || []).map(it => [it.ref, () => bibleCue(it)])],
+      ['Presentations (from slide 1)', decks.filter(d => d.slides.length).map(d => [d.name + ' (' + d.slides.length + ' slides)', () => ({ label: d.name, cue: { main: slideOf(d, 0) } })])],
+      ['Announcements', (s.annList || []).map(f => [anLabel(f), () => ({ label: anLabel(f), cue: { main: anMain(f) } })])],
+      ['Graphics', SCREENS.map(([n, t]) => [t, async () => { await scLoad(n); return { label: scName(n), cue: { main: scMain(n) } }; }])],
+      ['Videos', vItems().map(v => [v.name, () => ({ label: v.name, cue: { bg: vBg(v) } })])],
+      ['Music', mItems().map(m => [m.name, () => ({ label: m.name, cue: { music: m } })])],
+    ];
+    return g.filter(x => x[1].length);
+  };
+  let rdPickL = [], rdPickI = -1;
+  // the list under the box: every group; with words typed, only what matches (all songs too); otherwise the first few
+  const rdPickDraw = () => {
+    const q = $('#rdPick').value.trim().toLowerCase(), box = $('#rdPickList'), G = rdPickSrc(); rdPickL = []; rdPickI = -1;
+    const words = q.split(/\s+/).filter(Boolean);
+    let h = '';
+    for (const [t, L] of G) {
+      if (!q && t === 'Songs: all') { h += `<div class="rpg">${esc(t)}</div><div class="rpn">Type part of a song name to find it</div>`; continue; }
+      const hit = words.length ? L.filter(([lab]) => words.every(w => (t + ' ' + lab).toLowerCase().includes(w))) : L;
+      if (!hit.length) continue;
+      const show = hit.slice(0, q ? 40 : 8);
+      h += `<div class="rpg">${esc(t)}${hit.length > show.length ? ' <span>' + show.length + ' of ' + hit.length + (q ? '' : ': type to find more') + '</span>' : ''}</div>`;
+      h += show.map(([lab, mk]) => { rdPickL.push(mk); return `<div class="rpi" data-i="${rdPickL.length - 1}">${esc(lab)}</div>`; }).join('');
+    }
+    box.innerHTML = h || '<div class="rpn">Nothing found. Save lower thirds, songs, scriptures, announcements first, or import slides, videos and music.</div>';
+    box.style.display = '';
+  };
+  const rdPickHide = () => { $('#rdPickList').style.display = 'none'; };
+  const rdPickGo = async i => {
+    const mk = rdPickL[i]; if (!mk) return;
+    const it = await mk(); $('#rdPick').value = ''; rdPickHide(); $('#rdPick').blur();
+    if (it) { rdPush([it]); toast('Added to the rundown: ' + it.label); }
+  };
+  const rdPickMark = n => { const L = $$('#rdPickList .rpi'); if (!L.length) return; rdPickI = (rdPickI + n + L.length) % L.length; L.forEach((d, k) => d.classList.toggle('on', k === rdPickI)); L[rdPickI].scrollIntoView({ block: 'nearest' }); };
+  $('#rdPick').onfocus = rdPickDraw;
+  $('#rdPick').oninput = rdPickDraw;
+  $('#rdPick').onblur = () => setTimeout(rdPickHide, 200);
+  $('#rdPick').onkeydown = e => {
+    e.stopPropagation();
+    if (e.key === 'ArrowDown') { e.preventDefault(); rdPickMark(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); rdPickMark(-1); }
+    else if (e.key === 'Enter') { e.preventDefault(); const L = $$('#rdPickList .rpi'); if (L.length) rdPickGo(+L[Math.max(0, rdPickI)].dataset.i); }
+    else if (e.key === 'Escape') { $('#rdPick').value = ''; rdPickHide(); $('#rdPick').blur(); }
+  };
+  $('#rdPickList').onmousedown = e => { e.preventDefault(); const d = e.target.closest('.rpi'); if (d) rdPickGo(+d.dataset.i); };
   $('#rdNote').onclick = async () => { const label = await askText('Heading', 'Opening'); if (label) APP.change(t => { t.rundown.push({ id: Date.now(), label, head: true, cue: {} }); }); };
   $('#rdClear').onclick = async () => { if (await ask('Clear the rundown?', 'Every cue is taken out.', 'Clear')) { rdAt = rdLive = -1; store.set('rdAt', -1); store.set('rdLive', -1); APP.change(t => { t.rundown = []; }); } };
   let rdDrawn = '', rdDrag = null;
@@ -993,7 +1144,7 @@
     if (c.music && APP.state.music && APP.state.music.name === c.music.name) mFade();
     return APP.change(s => {
       if (c.main && s.program.main && s.program.main.type === c.main.type) s.program.main = null;
-      (c.ov || []).forEach((o, j) => { if (o && s.program.ov[j] && s.program.ov[j].kind === o.kind) s.program.ov[j] = null; });
+      (c.ov || []).forEach((o, j) => { if (!o) return; const J = JSON.stringify(o), k = s.program.ov.findIndex(p => p && JSON.stringify(p) === J); if (k >= 0) s.program.ov[k] = null; else if (s.program.ov[j] && s.program.ov[j].kind === o.kind) s.program.ov[j] = null; });
       if (c.bg && s.program.bg && (s.program.bg.src || s.program.bg.name) === (c.bg.src || c.bg.name)) { s.program.bg = { kind: 'black' }; s.vplay = null; }
       if (to.length) s.__to = { to, all: scrIds() };
     });
@@ -1017,14 +1168,14 @@
     APP.change(t => { if (t.rundown[i]) { if (to.length) t.rundown[i].to = to; else delete t.rundown[i].to; } if (rdAt === i) t.preview.to = to.length ? to : null; });
   }
   function drawRundown(s) {
-    const R = s.rundown || [], key = JSON.stringify(R.map(x => [x.id, x.label, x.to || 0])) + rdAt + '|' + rdLive + '|' + JSON.stringify(scrAll());
+    const R = s.rundown || [], key = JSON.stringify(R.map(x => [x.id, x.label, x.to || 0, x.cue])) + rdAt + '|' + rdLive + '|' + JSON.stringify(scrAll());
     if (key === rdDrawn) return; rdDrawn = key;
     const box = $('#rdList'); box.innerHTML = R.length ? '' : '<div class="empty">No cues yet. Set something up in Preview, then <b>Add Preview as a cue</b>.</div>';
     let n = 0;
     R.forEach((it, i) => {
       const d = document.createElement('div'); d.className = 'rd' + (it.head ? ' head' : '') + (i === rdAt ? ' pv' : '') + (i === rdLive ? ' pg' : ''); d.draggable = true;
       d.innerHTML = `<span class="n">${it.head ? '' : ++n}</span><i class="ic bi bi-${it.head ? 'bookmark' : rdIcon(it.cue)}"></i><div class="nm"><b>${esc(it.label)}</b>${it.head ? '' : `<small>${esc(rdDesc(it.cue))}</small>`}</div>`
-        + `<div class="act">${it.head ? '' : rdBtns(it)}<button data-a="up" title="Up"><i class="bi bi-arrow-up"></i></button><button data-a="down" title="Down"><i class="bi bi-arrow-down"></i></button><button data-a="x" title="Take out"><i class="bi bi-x-lg"></i></button></div>`;
+        + `<div class="act">${it.head ? '' : rdBtns(it)}<button data-a="ed" title="Edit"><i class="bi bi-pencil"></i></button><button data-a="up" title="Up"><i class="bi bi-arrow-up"></i></button><button data-a="down" title="Down"><i class="bi bi-arrow-down"></i></button><button data-a="x" title="Take out"><i class="bi bi-x-lg"></i></button></div>`;
       d.onclick = async e => {
         const b = e.target.closest('button'), a = b && b.dataset.a;
         if (!a) return rdCue(i);
@@ -1032,6 +1183,7 @@
         if (a === 'go') { await rdCue(i); return rdGo(); }
         if (a === 'hide') return rdHide(i);
         if (a === 'to') return rdTo(i);
+        if (a === 'ed') return rdEdit(i);
         APP.change(t => { const L = t.rundown, j = a === 'up' ? i - 1 : i + 1; if (a === 'x') L.splice(i, 1); else if (j >= 0 && j < L.length) [L[i], L[j]] = [L[j], L[i]]; });
       };
       d.querySelector('.nm b').ondblclick = async e => { e.stopPropagation(); const v = await askText('Rename', it.label); if (v) APP.change(t => { t.rundown[i].label = v; }); };
@@ -1046,6 +1198,244 @@
     $('#rdNow').textContent = cur ? 'In Preview: ' + cur.label : '';
   }
   APP.onState(drawRundown);
+
+  // ---------- overlays: where an item goes. Its own overlay; but when something else (another kind, e.g. the logo bug or
+  // the ticker) is on that overlay, the next free one, so Take never hides what is already up. The same kind (a lower
+  // third after a lower third) takes its place, so two never sit on top of each other.
+  function ovSlot(s, j, it) {
+    const o = s.program.ov[j];
+    if (!o || o.kind === it.kind) return j;
+    const same = s.program.ov.findIndex(p => p && p.kind === it.kind);     // one of its kind is up elsewhere: it takes that place
+    if (same >= 0) return same;
+    for (let k = 0; k < 8; k++) if (!s.program.ov[k] && !s.preview.ov[k]) return k;
+    return j;
+  }
+  // put an overlay item in Preview (out = false) or straight out
+  function ovPut(it, j, out) {
+    let moved = -1;
+    const p = APP.change(s => {
+      const k = ovSlot(s, j, it); if (k !== j) moved = k;
+      if (out) { s.program.ov[k] = clone(it); s.program.ovLast[k] = clone(it); s.preview.ov[k] = null; } else s.preview.ov[k] = clone(it);
+    });
+    if (moved >= 0) toast('Overlay ' + (j + 1) + ' is in use: this goes on overlay ' + (moved + 1), 'info');
+    return p;
+  }
+  // an item changed (Update): where the old one is up (Preview or the hall screen), the new one takes its place
+  function ovSwap(s, old, nu) {
+    const j = JSON.stringify(old);
+    ['program', 'preview'].forEach(w => s[w].ov.forEach((o, i) => { if (o && JSON.stringify(o) === j) { s[w].ov[i] = clone(nu); if (w === 'program') s.program.ovLast[i] = clone(nu); } }));
+  }
+  // a rundown cue for a lower third; at = its overlay (1-8), 0 = the Lower third section's overlay
+  const ltCue = (x, at) => {
+    const ov = Array(8).fill(null); ov[(at || ovCh('lt')) - 1] = ltObj(x);
+    return { label: ltLabel(x), cue: { ov, lt: clone(x), at: at || 0 } };
+  };
+
+  // ---------- date and time picker: any button with data-when (its input: the selector, or the input next to it);
+  // data-mode: date | time | time24 (13:30, for the countdown) | datetime (the default)
+  const p2 = n => String(n).padStart(2, '0');
+  const ymd = d => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+  const dayOf = (dow, weeks) => { const d = new Date(); d.setDate(d.getDate() + ((dow - d.getDay() + 7) % 7) + 7 * (weeks || 0)); return d; };
+  const fmtDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); };
+  const fmtTime = (s, h24) => { const [h, m] = s.split(':').map(Number); return h24 ? p2(h) + ':' + p2(m) : ((h % 12) || 12) + ':' + p2(m) + (h < 12 ? ' AM' : ' PM'); };
+  async function pickWhen(mode) {
+    const dt = mode !== 'time' && mode !== 'time24', tm = mode !== 'date';
+    const chip = (v, t, c) => `<button type="button" class="btn btn-sm btn-outline-secondary ${c}" data-v="${v}">${t}</button>`;
+    const html = `<div class="when">
+      ${dt ? `<div class="when-row">${[[ymd(new Date()), 'Today'], [ymd(dayOf(new Date().getDay() + 1)), 'Tomorrow'], [ymd(dayOf(6)), 'This Sabbath'], [ymd(dayOf(6, 1)), 'Next Sabbath'], [ymd(dayOf(0)), 'Sunday']].map(([v, t]) => chip(v, t, 'wd')).join('')}</div>
+        <input type="date" class="form-control" id="wDate" value="${ymd(new Date())}">` : ''}
+      ${tm ? `<div class="when-row mt-2">${['09:00', '09:30', '10:00', '11:00', '12:00', '14:00', '16:00', '18:00', '19:00'].map(v => chip(v, fmtTime(v, mode === 'time24'), 'wt')).join('')}</div>
+        <input type="time" class="form-control" id="wTime" value="${dt ? '' : '10:00'}">` : ''}
+      ${dt && tm ? '<p class="hint mb-0">Leave the time empty for the date only.</p>' : ''}</div>`;
+    const r = await Swal.fire({
+      title: dt && tm ? 'Date and time' : dt ? 'Date' : 'Time', html, showCancelButton: true, confirmButtonText: 'OK', reverseButtons: true,
+      didOpen: () => {
+        document.querySelectorAll('.when .wd').forEach(b => b.onclick = () => { document.getElementById('wDate').value = b.dataset.v; });
+        document.querySelectorAll('.when .wt').forEach(b => b.onclick = () => { document.getElementById('wTime').value = b.dataset.v; });
+      },
+      preConfirm: () => {
+        const d = dt ? document.getElementById('wDate').value : '', t = tm ? document.getElementById('wTime').value : '';
+        if (dt && !d) { Swal.showValidationMessage('Pick a date'); return false; }
+        if (!dt && !t) { Swal.showValidationMessage('Pick a time'); return false; }
+        return [d ? fmtDate(d) : '', t ? (dt ? 'at ' : '') + fmtTime(t, mode === 'time24') : ''].filter(Boolean).join(' ');
+      },
+    });
+    return r.isConfirmed ? r.value : null;
+  }
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-when]'); if (!b) return;
+    e.preventDefault();
+    const inp = b.dataset.when ? document.querySelector(b.dataset.when) : b.parentElement.querySelector('input');
+    if (!inp) return;
+    const v = await pickWhen(b.dataset.mode || 'datetime'); if (v == null) return;
+    inp.value = v; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  // a text box gets the picker button
+  function whenWrap(inp, mode) {
+    if (!inp || inp.parentElement.classList.contains('input-group')) return;
+    const g = document.createElement('span'); g.className = 'input-group input-group-sm';
+    inp.replaceWith(g); g.appendChild(inp);
+    g.insertAdjacentHTML('beforeend', `<button class="btn btn-outline-secondary" data-when="" data-mode="${mode}" title="Pick ${mode === 'date' ? 'a date' : mode === 'datetime' ? 'a date and time' : 'a time'}"><i class="bi bi-${mode === 'date' || mode === 'datetime' ? 'calendar-event' : 'clock'}"></i></button>`);
+  }
+
+  // ---------- rundown: Add (a lower third, a speaker / guest with photo, an announcement, a graphic, a heading) and Edit,
+  // without going through Preview; like the livestream app's rundown
+  const RDK = [['lt', 'Lower third', 'person-badge'], ['photo', 'Speaker / guest with photo', 'person-square'], ['announce', 'Announcement', 'megaphone'],
+    ['graphic', 'Graphic (Welcome, Offering...)', 'window-fullscreen'], ['head', 'Heading', 'type'], ['preview', 'What is in Preview now', 'eye']];
+  $('#rdNew').onclick = async () => {
+    let pick = null;
+    await Swal.fire({
+      title: 'Add to the rundown', showConfirmButton: false, showCancelButton: true,
+      html: '<div class="rdkinds">' + RDK.map(([k, t, ic]) => `<button type="button" class="btn btn-outline-secondary" data-k="${k}"><i class="bi bi-${ic}"></i> ${t}</button>`).join('') + '</div>',
+      didOpen: () => document.querySelectorAll('.rdkinds [data-k]').forEach(b => b.onclick = () => { pick = b.dataset.k; Swal.close(); }),
+    });
+    if (!pick) return;
+    if (pick === 'preview') return $('#rdAdd').click();
+    if (pick === 'head') return $('#rdNote').click();
+    const it = await rdForm(pick === 'photo' ? 'lt' : pick, null, pick === 'photo' ? 'photo' : null);
+    if (it) { rdPush([it]); toast('Added to the rundown: ' + it.label); }
+  };
+  // what kind of form a cue has
+  function rdKind(it) {
+    if (it.head) return 'head';
+    const c = it.cue || {};
+    if (c.lt || (!c.main && !c.bg && !c.music && (c.ov || []).filter(Boolean).length === 1 && (c.ov || []).find(Boolean).kind === 'lt')) return 'lt';
+    if (c.main && c.main.type === 'announce' && !c.bg && !c.music) return 'announce';
+    if (c.main && c.main.type === 'screen' && !c.bg && !c.music) return 'graphic';
+    return 'other';
+  }
+  // a lower third from an old cue (made from Preview): the words back from the graphic's fields
+  function ltOfCue(c) {
+    if (c.lt) return clone(c.lt);
+    const o = (c.ov || []).find(Boolean), f = {};
+    Object.entries(o.lt.fields || {}).forEach(([k, v]) => { if (k !== 'photo') f[k] = v === '-' ? '' : v; });
+    const x = { kind: o.lt.kind, fields: f };
+    if (o.lt.fields.photo && o.lt.fields.photo.startsWith('/__file/')) x.photo = decodeURIComponent(o.lt.fields.photo.slice(8));
+    return x;
+  }
+  // the form for a new cue (it = null) or to change one; resolves to the rundown item, or null
+  async function rdForm(kind, it, ltKind) {
+    const c = it ? it.cue : {}, label0 = it ? it.label : '';
+    if (kind === 'lt') {
+      const x0 = it ? ltOfCue(c) : { kind: ltKind || 'speaker', fields: {} };
+      let x = clone(x0);
+      const at0 = it ? (c.at != null ? c.at : (c.ov || []).findIndex(Boolean) + 1) : 0;
+      const saved = (APP.state.ltList || []);
+      const draw = () => {
+        document.getElementById('rfFields').innerHTML = LTF[x.kind].map(([f, l]) => fieldRow(f, l, x.fields[f], 'data-rf')).join('');
+        document.querySelectorAll('#rfFields [data-rf]').forEach(i => i.oninput = () => { x.fields[i.dataset.rf] = i.value; });
+        const ph = document.getElementById('rfPhoto'); ph.style.display = x.kind === 'photo' ? '' : 'none';
+        document.getElementById('rfPh').innerHTML = photoOpts(x.photo); document.getElementById('rfPh').value = x.photo || '';
+        const img = ph.querySelector('img'); img.style.visibility = x.photo ? '' : 'hidden'; if (x.photo) img.src = APP.media(x.photo);
+      };
+      const r = await Swal.fire({
+        title: it ? 'Change the lower third' : 'Lower third for the rundown', width: 640, showCancelButton: true, confirmButtonText: it ? 'Save' : 'Add', reverseButtons: true,
+        html: `<div class="rform text-start">
+          ${saved.length ? `<label>From the saved list <select class="form-select form-select-sm" id="rfSaved"><option value="">-</option>${saved.map(y => `<option value="${y.id}">${esc(ltLabel(y))} (${esc(LTKN[y.kind] || '')})</option>`).join('')}</select></label>` : ''}
+          <div class="grid2"><label>Kind <select class="form-select form-select-sm" id="rfKind">${Object.entries(LTKN).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></label>
+          <label>On overlay <select class="form-select form-select-sm" id="rfAt"><option value="0">Automatic (the lower third's, or the next free one)</option>${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}">${n}</option>`).join('')}</select></label></div>
+          <div class="grid2 mt-1" id="rfFields"></div>
+          <div class="ltphoto mt-2" id="rfPhoto"><img class="ltph" alt=""><label class="flex-grow-1">Photo <select class="form-select form-select-sm" id="rfPh"></select></label><button type="button" class="btn btn-sm btn-primary" id="rfPhAdd"><i class="bi bi-folder2-open"></i> Choose a photo&hellip;</button></div>
+          <label class="mt-2 d-block">Name in the rundown <input class="form-control form-control-sm" id="rfLabel" value="${esc(label0)}" placeholder="(the name on it)"></label></div>`,
+        didOpen: () => {
+          document.getElementById('rfKind').value = x.kind; document.getElementById('rfAt').value = String(at0); draw();
+          document.getElementById('rfKind').onchange = e => { x.kind = e.target.value; draw(); };
+          document.getElementById('rfPh').onchange = e => { x.photo = e.target.value || undefined; draw(); };
+          document.getElementById('rfPhAdd').onclick = async () => { const n = await addPhoto(); if (n) { x.photo = n; draw(); } };
+          const sv = document.getElementById('rfSaved');
+          if (sv) sv.onchange = () => { const y = saved.find(z => String(z.id) === sv.value); if (y) { x = { kind: y.kind, fields: clone(y.fields), photo: y.photo }; document.getElementById('rfKind').value = x.kind; draw(); } };
+        },
+        preConfirm: () => {
+          x.fields = Object.fromEntries(LTF[x.kind].map(([f]) => [f, (x.fields[f] || '').trim()]));
+          if (x.kind !== 'photo') delete x.photo;
+          if (ltEmpty(x)) { Swal.showValidationMessage('Type the words first'); return false; }
+          return { at: +document.getElementById('rfAt').value, label: document.getElementById('rfLabel').value.trim() };
+        },
+      });
+      if (!r.isConfirmed) return null;
+      const n = ltCue(x, r.value.at); if (r.value.label && !(it && r.value.label === ltLabel(x0))) n.label = r.value.label;   // a name that was the old words follows the new ones
+      return n;
+    }
+    if (kind === 'announce') {
+      const f0 = {}; if (it) Object.entries(c.main.fields || {}).forEach(([k, v]) => { f0[k] = v === '-' ? '' : v; });
+      const L = { kicker: 'Small line above', headline: 'Headline', body: 'Words', date: 'Date', place: 'Place' };
+      const r = await Swal.fire({
+        title: it && !it.isNew ? 'Change the announcement' : 'Announcement for the rundown', width: 640, showCancelButton: true, confirmButtonText: it && !it.isNew ? 'Save' : 'Add', reverseButtons: true,
+        html: `<div class="rform text-start"><div class="grid2">
+          <label>${L.kicker}<input class="form-control form-control-sm" data-af="kicker" value="${esc(f0.kicker || '')}"></label>
+          <label>${L.headline}<input class="form-control form-control-sm" data-af="headline" value="${esc(f0.headline || '')}"></label></div>
+          <label class="d-block mt-1">${L.body}<textarea class="form-control form-control-sm" rows="3" data-af="body">${esc(f0.body || '')}</textarea></label>
+          <div class="grid2 mt-1"><label>${L.date}<span class="input-group input-group-sm"><input class="form-control form-control-sm" data-af="date" value="${esc(f0.date || '')}"><button type="button" class="btn btn-outline-secondary" data-pickin="datetime" title="Pick a date and time"><i class="bi bi-calendar-event"></i></button></span></label>
+          <label>${L.place}<input class="form-control form-control-sm" data-af="place" value="${esc(f0.place || '')}"></label></div>
+          <label class="mt-2 d-block">Name in the rundown <input class="form-control form-control-sm" id="rfLabel" value="${esc(label0)}" placeholder="(the headline)"></label></div>`,
+        didOpen: () => {
+          // the date picker is its own dialog: keep what was typed here, then come back
+          const b = document.querySelector('[data-pickin]');
+          b.onclick = async () => {
+            const keep = {}; document.querySelectorAll('[data-af]').forEach(i => { keep[i.dataset.af] = i.value; }); keep.label = document.getElementById('rfLabel').value;
+            Swal.close({ isConfirmed: false, value: { again: keep } });
+          };
+        },
+        preConfirm: () => {
+          const f = {}; document.querySelectorAll('[data-af]').forEach(i => { f[i.dataset.af] = i.value.trim(); });
+          if (!f.headline && !f.kicker && !f.body) { Swal.showValidationMessage('Type the headline first'); return false; }
+          return { f, label: document.getElementById('rfLabel').value.trim() };
+        },
+      });
+      if (r.value && r.value.again) {
+        const k = r.value.again, d = await pickWhen('datetime'); if (d != null) k.date = d;
+        const fake = { isNew: !it || it.isNew, label: k.label, cue: { main: { type: 'announce', fields: Object.fromEntries(Object.entries(k).filter(([x]) => x !== 'label')) } } };
+        const res = await rdForm('announce', fake);
+        return res;
+      }
+      if (!r.isConfirmed) return null;
+      const keep = r.value.label && !(it && r.value.label === anLabel(f0));
+      return { label: keep ? r.value.label : anLabel(r.value.f), cue: { main: anMain(r.value.f) } };
+    }
+    if (kind === 'graphic') {
+      const cur = it ? c.main.name : scSel;
+      const r = await Swal.fire({
+        title: it ? 'Change the graphic' : 'Graphic for the rundown', showCancelButton: true, confirmButtonText: it ? 'Save' : 'Add', reverseButtons: true,
+        html: `<div class="rform text-start"><label class="d-block">Graphic <select class="form-select form-select-sm" id="rfG">${SCREENS.map(([n, t]) => `<option value="${esc(n)}" ${n === cur ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+          <p class="hint">With the words it has now in the Graphics section (change them there first).</p>
+          <label class="d-block">Name in the rundown <input class="form-control form-control-sm" id="rfLabel" value="${esc(label0)}" placeholder="(the graphic's name)"></label></div>`,
+        preConfirm: () => ({ name: document.getElementById('rfG').value, label: document.getElementById('rfLabel').value.trim() }),
+      });
+      if (!r.isConfirmed) return null;
+      await scLoad(r.value.name);
+      const keep = r.value.label && !(it && r.value.label === scName(cur));
+      return { label: keep ? r.value.label : scName(r.value.name), cue: { main: scMain(r.value.name) } };
+    }
+    return null;
+  }
+  // Edit (the pencil): its form; for other cues: rename, or take what is in Preview now
+  async function rdEdit(i) {
+    const it = APP.state.rundown[i]; if (!it) return;
+    const k = rdKind(it);
+    if (k === 'head') { const v = await askText('Heading', it.label); if (v) APP.change(t => { t.rundown[i].label = v; }); return; }
+    if (k === 'other') {
+      const r = await Swal.fire({ title: it.label, text: 'Change the name, or make this cue what is in Preview now.', showCancelButton: true, showDenyButton: true,
+        confirmButtonText: 'Rename', denyButtonText: 'Use what is in Preview', reverseButtons: true });
+      if (r.isConfirmed) { const v = await askText('Rename', it.label); if (v) APP.change(t => { t.rundown[i].label = v; }); }
+      else if (r.isDenied) {
+        const s = APP.state, c = { main: clone(s.preview.main), bg: clone(s.preview.bg), ov: clone(s.preview.ov), music: clone(s.preview.music) };
+        if (!c.main && !c.bg && !c.music && !c.ov.some(Boolean)) return toast('Preview is empty', 'info');
+        if (c.main && c.main.type === 'lyrics' && s.settings.lyrics !== 'ld' && s.live) c.song = s.live.song;
+        APP.change(t => { t.rundown[i].cue = c; }); toast('Updated: ' + it.label);
+      }
+      return;
+    }
+    const n = await rdForm(k, it); if (!n) return;
+    const old = it.cue;
+    // Update: if this cue is up now, the new words go up too
+    APP.change(t => {
+      const R = t.rundown, j = R.findIndex(y => y.id === it.id); if (j < 0) return;
+      R[j] = Object.assign({}, R[j], { label: n.label, cue: n.cue });
+      (old.ov || []).forEach(o => { if (o) { const nu = (n.cue.ov || []).find(Boolean); if (nu) ovSwap(t, o, nu); } });
+      if (old.main && n.cue.main) ['program', 'preview'].forEach(w => { if (t[w].main && JSON.stringify(t[w].main) === JSON.stringify(old.main)) t[w].main = w === 'program' ? liveMain(n.cue.main) : clone(n.cue.main); });
+    });
+    toast('Saved: ' + n.label);
+  }
 
   // ---------- Designs: the operator's own lyrics / Bible screens (designs.js, design.html)
   let dsKey = store.get('dsKey', 'lyrics-fs'), dsSel = 'text';
@@ -1372,6 +1762,8 @@
       }
     });
     box.querySelectorAll('[data-k]').forEach(i => i.onchange = () => put(i.dataset.k, i.value.trim()));
+    whenWrap(box.querySelector('[data-k="at"]'), 'time24');
+    box.querySelectorAll('[data-k]').forEach(i => { if (/date|day/i.test(i.dataset.k)) whenWrap(i, 'datetime'); });
     box.querySelectorAll('[data-img]').forEach(i => i.onchange = () => put(i.dataset.img, i.value));
     box.querySelector('[data-bg]').onchange = e => put('bg', e.target.value);
     box.querySelector('[data-addbg]').onclick = async e => {
