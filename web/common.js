@@ -37,7 +37,7 @@
     rundown: [],
     annList: [], videoList: [], musicList: [],
     vplay: null, music: null, held: {},
-    settings: { lyrics: 'app', bible: 'app', two: true, ld: '127.0.0.1:4000', bs: '', stinger: true, ownBg: false, foot: {}, designs: {}, bug: { src: '', pos: 'tr', size: 12, alpha: 100 }, st: { pick: 1, own: {} }, gfx: {} },
+    settings: { lyrics: 'app', bible: 'app', two: true, ld: '127.0.0.1:4000', bs: '', stinger: true, ownBg: false, foot: {}, designs: {}, bug: { src: '', pos: 'tr', size: 12, alpha: 100 }, st: { pick: 1, own: {} }, gfx: {}, church: {} },
   };
   const clone = o => JSON.parse(JSON.stringify(o));
   const fill = (s, d) => { for (const k of Object.keys(d)) { if (s[k] === undefined) s[k] = clone(d[k]); else if (d[k] && typeof d[k] === 'object' && !Array.isArray(d[k]) && s[k] && typeof s[k] === 'object') fill(s[k], d[k]); } return s; };
@@ -84,9 +84,48 @@
     pull(),
   ]).then(() => { if (A.rev < 0) apply({ rev: 0, state: null }); listen(); });
 
-  // the church's graphics: overlay page address with its fields
-  A.overlay = (name, params) => 'gfx/overlays/' + encodeURIComponent(name) + '.html' + (params ? '?' + new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== '')) : '');
   A.media = name => '/__file/' + encodeURIComponent(name);
+
+  // ---------- the church's name, logo and colours (Settings › The church). Only what was set there; empty = the church's
+  // own look (brand.json "colors", its graphics, its logo). Every graphic gets them in its address (cc / ch / cd = colours,
+  // org / event = name, logo), and gfx/overlays/shared/brand.js turns them into the graphic's colours.
+  const HEXC = /^#[0-9a-f]{6}$/i;
+  A.church = () => {
+    const c = (A.state.settings && A.state.settings.church) || {}, b = A.brand.colors || {};
+    const pick = k => HEXC.test(c[k] || '') ? c[k].toLowerCase() : null;
+    return { main: pick('main'), hi: pick('hi'), dark: pick('dark'), name: (c.name || '').trim(), line: (c.line || '').trim(), logo: c.logo || '',
+             def: { main: b.main || '#3d8bfd', hi: b.hi || '#f5b83d', dark: b.dark || '#161c24' } };
+  };
+  A.churchParams = () => {
+    const c = A.church(), p = {};
+    if (c.main) p.cc = c.main.slice(1);
+    if (c.hi) p.ch = c.hi.slice(1);
+    if (c.dark) p.cd = c.dark.slice(1);
+    if (c.name) p.org = c.name;
+    if (c.line) p.event = c.line;
+    if (c.logo) p.logo = c.logo === '-' ? '-' : A.media(c.logo);
+    return p;
+  };
+  // colour sums for the Control window
+  const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const hex = a => '#' + a.map(x => Math.round(Math.max(0, Math.min(255, x))).toString(16).padStart(2, '0')).join('');
+  const lum = h => { const c = rgb(h).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };
+  const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  const mix = (a, b, t) => { const x = rgb(a), y = rgb(b); return hex(x.map((v, i) => v + (y[i] - v) * t)); };
+  A.col = {
+    rgb, mix, contrast,
+    fit: (c, bg, need, to) => { let v = c; for (let i = 0; i < 20 && contrast(v, bg) < need; i++) v = mix(v, to, .08); return v; },
+    onText: c => contrast(c, '#ffffff') >= 3 ? '#ffffff' : '#16130f',
+  };
+
+  // the church's graphics: overlay page address with its fields (and the church's name / logo / colours, unless given)
+  A.overlay = (name, params) => {
+    const p = Object.entries(params || {}).filter(([, v]) => v != null && v !== '');
+    const has = new Set(p.map(([k]) => k));
+    Object.entries(A.churchParams()).forEach(([k, v]) => { if (!has.has(k)) p.push([k, v]); });
+    const q = new URLSearchParams(p).toString();
+    return 'gfx/overlays/' + encodeURIComponent(name) + '.html' + (q ? '?' + q : '');
+  };
 
   // BibleShow's Data output: { id, ref, text, version } or null
   A.bibleNow = async dir => {

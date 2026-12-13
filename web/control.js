@@ -24,6 +24,43 @@
   $('#logo').onerror = () => $('#logo').remove();
   if (!B.campReveal) { $('#campGo').remove(); $$('.camp').forEach(e => e.remove()); }
 
+  // ---------- the church's look (Settings › The church): this window's colours, the name and logo at the top
+  const LOGO0 = $('#logo') ? $('#logo').getAttribute('src') : '';
+  const EVENT0 = $('#eventName').textContent;
+  function churchLook() {
+    const c = APP.church(), K = APP.col, r = document.documentElement;
+    const main = c.main || c.def.main, hi = c.hi || c.def.hi, dark = c.dark || c.def.dark;
+    let V;
+    if (r.dataset.bsTheme === 'light') {
+      const acc = K.fit(main, '#ffffff', 3.2, '#000000');
+      V = { '--ih-accent': acc, '--ih-on': K.onText(acc), '--ih-gold': K.fit(hi, '#ffffff', 3, '#000000'),
+            '--ih-bg': K.mix('#f8f9fb', main, .03), '--ih-side': K.mix('#f1f3f6', main, .05), '--ih-line': K.mix('#e1e5ea', main, .07) };
+    } else {
+      const bg = K.mix('#11161d', dark, .22), acc = K.fit(main, bg, 3.2, '#ffffff');
+      V = { '--ih-accent': acc, '--ih-on': K.onText(acc), '--ih-gold': K.fit(hi, bg, 3, '#ffffff'),
+            '--ih-bg': bg, '--ih-side': K.mix('#0d1117', dark, .18), '--ih-panel': K.mix('#161c24', dark, .2), '--ih-line': K.mix('#232b36', dark, .22) };
+    }
+    // Bootstrap's own blue (primary buttons, switches, links, focus) follows too
+    const rgbS = K.rgb(V['--ih-accent']).join(', ');
+    Object.assign(V, { '--bs-primary': V['--ih-accent'], '--bs-primary-rgb': rgbS, '--bs-link-color': V['--ih-accent'], '--bs-link-color-rgb': rgbS,
+                       '--bs-link-hover-color': V['--ih-accent'], '--bs-link-hover-color-rgb': rgbS });
+    ['--ih-panel'].forEach(k => { if (!(k in V)) r.style.removeProperty(k); });
+    Object.entries(V).forEach(([k, v]) => r.style.setProperty(k, v));
+    $('#eventName').textContent = c.name || c.line ? [c.name, c.line].filter(Boolean).join(' · ') : EVENT0;
+    const img = $('#logo');
+    if (img) {
+      const own = c.logo && c.logo !== '-';
+      img.classList.toggle('own', !!own);
+      img.style.visibility = c.logo === '-' ? 'hidden' : '';
+      const want = own ? APP.media(c.logo) : LOGO0;
+      if (img.getAttribute('src') !== want) { img.onerror = own ? () => { img.onerror = null; img.src = LOGO0; } : null; img.src = want; }
+    }
+  }
+  churchLook();
+  APP.onState(churchLook);
+  new MutationObserver(churchLook).observe(document.documentElement, { attributes: true, attributeFilter: ['data-bs-theme'] });
+
+
   // ---------- tabs
   const tab = name => { $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name)); $$('.tab').forEach(t => t.classList.toggle('on', t.id === 't-' + name)); store.set('tab', name); };
   $$('#tabs button').forEach(b => b.onclick = () => tab(b.dataset.tab));
@@ -454,6 +491,65 @@
   $('#vidOnce').checked = store.get('vidOnce', false); $('#vidOnce').onchange = () => store.set('vidOnce', $('#vidOnce').checked);
   $('#stinger').onchange = () => APP.change(s => { s.settings.stinger = $('#stinger').checked; });
   let bgs = [], allMedia = [], churchBgs = [];
+
+  // Settings › The church (name, logo, colours; the look itself: churchLook near the top)
+  (function churchBox() {
+    const box = $('#churchBox'); if (!box) return;
+    const C = () => APP.church();
+    const put = fn => APP.change(s => { s.settings.church = s.settings.church || {}; fn(s.settings.church); });
+    const colRow = (k, lbl, help) => `<label>${lbl}<div class="clr"><input type="color" class="form-control form-control-color" data-c="${k}">
+      <input class="form-control form-control-sm mono" data-t="${k}" maxlength="7"><button class="btn btn-sm btn-outline-secondary" data-r="${k}" title="Back to the church's own colour">Reset</button></div>
+      <span class="hint d-block mt-1 mb-0">${help}</span></label>`;
+    box.innerHTML = `<div class="grid2">
+        <label>Church name <input class="form-control form-control-sm" data-k="name" placeholder="e.g. Grace SDA Church"></label>
+        <label>Second line <input class="form-control form-control-sm" data-k="line" placeholder="e.g. Seventh-day Adventist Church, Sydney"></label>
+      </div>
+      <label class="d-block mt-2">Logo</label>
+      <div class="chlogo"><img class="chlg" alt=""><select class="form-select form-select-sm" id="chLogo"></select>
+        <button class="btn btn-sm btn-primary" id="chLogoAdd"><i class="bi bi-folder2-open"></i> Choose a file&hellip;</button></div>
+      <p class="hint mt-1">Choose the picture file: it is copied into Hall Media › Logos. A PNG with a see-through background looks best; white or light logos suit the dark graphics.</p>
+      <div class="chcols mt-2">
+        ${colRow('main', 'Main colour', 'Buttons and highlights here; the main colour of the graphics and the stingers.')}
+        ${colRow('hi', 'Highlight colour', 'Small accents: labels, lines, numbers (often gold).')}
+        ${colRow('dark', 'Dark colour', 'The dark panels behind the words in the graphics, and a hint of it here.')}
+      </div>
+      <div class="toolbar mt-2"><button class="btn btn-sm btn-outline-secondary" id="chReset">Back to the church's own look</button></div>`;
+    const logos = () => allMedia.filter(i => i.folder === 'Logos' && i.kind === 'image');
+    function draw() {
+      const c = C(), raw = APP.state.settings.church || {};
+      box.querySelectorAll('[data-k]').forEach(i => { if (document.activeElement !== i) i.value = raw[i.dataset.k] || ''; });
+      ['main', 'hi', 'dark'].forEach(k => {
+        box.querySelector(`[data-c="${k}"]`).value = c[k] || c.def[k];
+        const t = box.querySelector(`[data-t="${k}"]`); if (document.activeElement !== t) { t.value = c[k] || ''; t.placeholder = c.def[k] + ' (own)'; }
+      });
+      const sel = $('#chLogo'), L = logos();
+      sel.innerHTML = '<option value="">The church\'s own logo</option><option value="-">No logo</option>' +
+        L.map(i => `<option value="${esc(i.name)}">${esc(i.file || i.name)}</option>`).join('') +
+        (c.logo && c.logo !== '-' && !L.some(i => i.name === c.logo) ? `<option value="${esc(c.logo)}">${esc(c.logo.split('/').pop())}</option>` : '');
+      sel.value = c.logo || '';
+      const pv = box.querySelector('.chlg'), u = c.logo === '-' ? '' : c.logo ? APP.media(c.logo) : LOGO0;
+      pv.style.display = u ? '' : 'none'; pv.onerror = () => { pv.style.display = 'none'; }; if (u && pv.getAttribute('src') !== u) pv.src = u;
+    }
+    box.querySelectorAll('[data-k]').forEach(i => i.onchange = () => put(c => { const v = i.value.trim(); if (v) c[i.dataset.k] = v; else delete c[i.dataset.k]; }));
+    box.querySelectorAll('[data-c]').forEach(i => i.onchange = () => put(c => { c[i.dataset.c] = i.value.toLowerCase(); }));
+    box.querySelectorAll('[data-t]').forEach(i => i.onchange = () => {
+      const v = i.value.trim(), k = i.dataset.t;
+      if (!v) put(c => { delete c[k]; });
+      else if (/^#?[0-9a-f]{6}$/i.test(v)) put(c => { c[k] = '#' + v.replace('#', '').toLowerCase(); });
+      else { toast('A colour is 6 hex digits, like #12924a'); draw(); }
+    });
+    box.querySelectorAll('[data-r]').forEach(b => b.onclick = e => { e.preventDefault(); put(c => { delete c[b.dataset.r]; }); });
+    $('#chLogo').onchange = e => put(c => { if (e.target.value) c.logo = e.target.value; else delete c.logo; });
+    $('#chLogoAdd').onclick = async e => {
+      e.preventDefault();
+      const r = await APP.post('/__media/add?to=Logos');
+      if (r && r.added && r.added.length) { await loadBgs(); put(c => { c.logo = r.added[0]; }); toast('Logo: ' + r.added[0].split('/').pop()); }
+    };
+    $('#chReset').onclick = e => { e.preventDefault(); APP.change(s => { s.settings.church = {}; }); };
+    draw();
+    APP.onState(draw);
+    document.addEventListener('bgs', draw);
+  })();
   // a background waits in Preview (it shows behind Preview's words) until Out / Take; Black (0) goes out at once
   const bgPreview = b => APP.change(s => { if (b.kind === 'video') { b.sound = $('#vidSound').checked; b.loop = !$('#vidOnce').checked; } s.preview.bg = b; });
   const setBg = (b, wipe) => APP.change(s => {

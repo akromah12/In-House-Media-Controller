@@ -23,7 +23,7 @@ label > .form-control, label > .form-select, label > .input-group { margin-top: 
 .side { width: 84px; flex: 0 0 84px; background: var(--ih-side); border-right: 1px solid var(--ih-line); display: flex; flex-direction: column; align-items: stretch; padding: 10px 6px; gap: 2px; overflow-y: auto; }
 .side-logo { height: 46px; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; }
 .side-logo img { max-width: 54px; max-height: 40px; }
-[data-bs-theme=light] .side-logo img { filter: invert(1) brightness(.4); }
+[data-bs-theme=light] .side-logo img:not(.own) { filter: invert(1) brightness(.4); }
 .side button { border: 0; background: transparent; color: var(--bs-secondary-color); border-radius: 10px; padding: 8px 2px 6px; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; line-height: 1.1; }
 .side button i { font-size: 19px; }
 .side button:hover { background: var(--ih-hover); color: var(--bs-body-color); }
@@ -43,7 +43,7 @@ label > .form-control, label > .form-select, label > .input-group { margin-top: 
 .dot-pill.ok i { background: #2fbf71; opacity: 1; }
 .outset { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .outset .input-group { width: 270px; }
-#shareBtn.on { color: #fff; background: var(--ih-accent); border-color: var(--ih-accent); }
+#shareBtn.on { color: var(--ih-on, #fff); background: var(--ih-accent); border-color: var(--ih-accent); }
 
 /* ---------- monitors: neutral frames, a small label */
 .monitors { display: grid; grid-template-columns: 1fr 118px 1fr; gap: 14px; padding: 12px 16px 8px; }
@@ -97,7 +97,7 @@ details summary { cursor: pointer; }
 .pob .st.on { color: #fff; background: var(--ih-live); padding: 2px 8px; border-radius: 4px; }
 .pob .ovsel { width: auto; }
 .old { display: none !important; }
-#lyAuto.on { background: var(--ih-accent); border-color: var(--ih-accent); color: #fff; }
+#lyAuto.on { background: var(--ih-accent); border-color: var(--ih-accent); color: var(--ih-on, #fff); }
 
 /* lists: songs, set lists, verses, search results */
 .list { overflow-y: auto; max-height: 300px; margin: 8px 0 0; }
@@ -118,7 +118,7 @@ details summary { cursor: pointer; }
 .lines .ln:hover { border-color: var(--bs-secondary-color); }
 .lines .ln.tag { border: 0; padding: 8px 4px 2px; color: var(--ih-gold); font-weight: 700; text-transform: uppercase; font-size: 11px; letter-spacing: .08em; cursor: default; }
 .lines .ln .tr { color: var(--bs-secondary-color); font-style: italic; }
-.lines .ln.live { background: var(--ih-accent); border-color: var(--ih-accent); color: #fff; }
+.lines .ln.live { background: var(--ih-accent); border-color: var(--ih-accent); color: var(--ih-on, #fff); }
 .lines .ln.live .tr { color: #e6efff; }
 
 /* tiles: backgrounds, slides */
@@ -134,7 +134,7 @@ details summary { cursor: pointer; }
 .slides .tile { background-size: contain; }
 .decks { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .decks button { border: 1px solid var(--ih-line); background: transparent; color: var(--bs-body-color); border-radius: 20px; padding: 3px 12px; font-size: 12.5px; }
-.decks button.on { background: var(--ih-accent); border-color: var(--ih-accent); color: #fff; }
+.decks button.on { background: var(--ih-accent); border-color: var(--ih-accent); color: var(--ih-on, #fff); }
 
 /* rundown */
 .rundown { border: 1px solid var(--ih-line); border-radius: 8px; overflow: hidden; }
@@ -188,7 +188,7 @@ details summary { cursor: pointer; }
 .pl-now small { color: var(--bs-secondary-color); font-variant-numeric: tabular-nums; }
 .pl-seek { margin: 8px 0 4px; }
 .pl-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.pl-btns .btn.active { background: var(--ih-accent); color: #fff; border-color: var(--ih-accent); }
+.pl-btns .btn.active { background: var(--ih-accent); color: var(--ih-on, #fff); border-color: var(--ih-accent); }
 .pl-vol { width: 140px; margin-left: auto; }
 .cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
 .list .it.pv { outline: 1px solid var(--ih-accent); }
@@ -233,3 +233,21 @@ details summary { cursor: pointer; }
 .scr-card.on > i { color: var(--ih-accent); }
 .scr-info b { display: block; }
 .scr-info small { color: var(--bs-secondary-color); }
+
+/* ---------- the church's colours (Settings › The church; control.js churchLook sets --ih-accent, --ih-on, --bs-primary) */
+.btn-primary { --bs-btn-bg: var(--ih-accent); --bs-btn-border-color: var(--ih-accent); --bs-btn-color: var(--ih-on, #fff);
+  --bs-btn-hover-bg: color-mix(in srgb, var(--ih-accent) 85%, #000); --bs-btn-hover-border-color: color-mix(in srgb, var(--ih-accent) 85%, #000); --bs-btn-hover-color: var(--ih-on, #fff);
+  --bs-btn-active-bg: color-mix(in srgb, var(--ih-accent) 75%, #000); --bs-btn-active-border-color: color-mix(in srgb, var(--ih-accent) 75%, #000); --bs-btn-active-color: var(--ih-on, #fff);
+  --bs-btn-disabled-bg: var(--ih-accent); --bs-btn-disabled-border-color: var(--ih-accent); --bs-btn-disabled-color: var(--ih-on, #fff); }
+.btn-outline-primary { --bs-btn-color: var(--ih-accent); --bs-btn-border-color: var(--ih-accent); --bs-btn-hover-bg: var(--ih-accent); --bs-btn-hover-border-color: var(--ih-accent); --bs-btn-hover-color: var(--ih-on, #fff); --bs-btn-active-bg: var(--ih-accent); --bs-btn-active-color: var(--ih-on, #fff); }
+.form-check-input:checked { background-color: var(--ih-accent); border-color: var(--ih-accent); }
+.form-control:focus, .form-select:focus, .form-check-input:focus { border-color: var(--ih-accent); box-shadow: 0 0 0 .2rem color-mix(in srgb, var(--ih-accent) 25%, transparent); }
+.chcols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 12px; }
+@media (max-width: 1100px) { .chcols { grid-template-columns: 1fr; } }
+.clr { display: flex; gap: 6px; align-items: center; margin-top: 3px; }
+.clr .form-control-color { width: 42px; height: 31px; padding: 3px; flex: none; }
+.clr .mono { flex: 1; min-width: 0; }
+.chlogo { display: flex; gap: 8px; align-items: center; margin-top: 3px; }
+.chlogo select { flex: 1; min-width: 0; }
+.chlogo .btn { white-space: nowrap; }
+.chlg { width: 40px; height: 40px; object-fit: contain; border-radius: 8px; background: #20262e; padding: 4px; flex: none; }

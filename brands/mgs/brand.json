@@ -8,5 +8,6 @@
   "event": "Melbourne-Ghana SDA Fellowship",
   "theme": "",
   "campReveal": false,
-  "stLogo": "logo-mark-white.png"
+  "stLogo": "logo-mark-white.png",
+  "colors": { "main": "#f5821f", "hi": "#fca311", "dark": "#3d3935" }
 }

@@ -19,13 +19,16 @@
 
   await APP.ready;
   // the wipe in the church's colours (from its brand.css)
+  // (or the colours set in Settings, The church)
+  const wipe0 = {};
+  const wipeCols = () => { const c = APP.church(), w = $('#wipe'); [['--w1', c.main || wipe0.w1], ['--w2', c.hi || wipe0.w2], ['--w3', c.dark ? APP.col.mix(c.dark, '#000000', .45) : wipe0.w3]].forEach(([k, v]) => { if (v) w.style.setProperty(k, v); else w.style.removeProperty(k); }); };
   fetch('gfx/overlays/shared/brand.css').then(r => r.text()).then(css => {
     const v = n => (css.match(new RegExp('--' + n + '\\s*:\\s*(#[0-9a-fA-F]{3,8})')) || [])[1];
     const w = $('#wipe');
-    if (v('orange')) w.style.setProperty('--w1', v('orange'));
-    if (v('gold')) w.style.setProperty('--w2', v('gold'));
-    if (v('ink')) w.style.setProperty('--w3', v('ink'));
+    wipe0.w1 = v('orange'); wipe0.w2 = v('gold'); wipe0.w3 = v('ink'); void w;
+    wipeCols();
   }).catch(() => {});
+  APP.onState(wipeCols);
 
   // ---------- one layer: shows one thing (by key), swaps with a fade / the graphic's own out animation
   function slot(el, prep) {
@@ -142,7 +145,8 @@
     }
     const d = document.createElement('div');
     d.className = 'stg s' + (n >= 1 && n <= 4 ? n : 1);
-    d.innerHTML = '<i></i><i></i><i></i>' + (stLogo ? `<b class="lg" style="background-image:url('${stLogo}')"></b>` : '');
+    const cl = APP.church().logo, lg = cl ? (cl === '-' ? '' : APP.media(cl)) : stLogo;
+    d.innerHTML = '<i></i><i></i><i></i>' + (lg ? `<b class="lg" style="background-image:url('${lg}')"></b>` : '');
     box.appendChild(d);
     setTimeout(go, 520); setTimeout(() => d.remove(), 1300);
   }
@@ -174,7 +178,7 @@
     bibleWatch(follow);
     if (follow) m = verse ? Object.assign({}, m, { ref: verse.ref, text: verse.text, version: verse.version }) : null;
     // a slide: just its picture (key: deck + slide, so the next slide fades in over this one)
-    const key = !m ? null : m.type === 'slide' ? 'slide|' + m.deck + '|' + m.file : JSON.stringify(m) + '|' + s.settings.lyrics + '|' + s.settings.ld + '|' + s.settings.ownBg + '|' + JSON.stringify(s.settings.foot || {}) + '|' + (m.type === 'lyrics' || m.type === 'bible' ? DESIGNS.get(s, m.type + '-' + (m.layout === 'lt' ? 'lt' : 'fs')).on : '');
+    const key = !m ? null : m.type === 'slide' ? 'slide|' + m.deck + '|' + m.file : JSON.stringify(m) + '|' + s.settings.lyrics + '|' + s.settings.ld + '|' + s.settings.ownBg + '|' + JSON.stringify(s.settings.foot || {}) + '|' + (m.type === 'lyrics' || m.type === 'bible' ? DESIGNS.get(s, m.type + '-' + (m.layout === 'lt' ? 'lt' : 'fs')).on : '') + '|' + JSON.stringify(s.settings.church || {});
     L.main.set(key, () => {
       if (m.type !== 'slide') return frame(mainSrc(m, s));
       const i = document.createElement('img'); i.className = 'slide'; i.src = '/__slide/' + encodeURIComponent(m.deck) + '/' + encodeURIComponent(m.file); return i;
@@ -184,7 +188,7 @@
     // overlays 1-4 (Preview shows what waits there, else what is out)
     for (let i = 0; i < 8; i++) {
       const o = (VIEW === 'preview' && s.preview.ov[i]) || P.ov[i];
-      L.ov[i].set(o ? JSON.stringify(o) : null, () => ovEl(o));
+      L.ov[i].set(o ? JSON.stringify(o) + '|' + JSON.stringify(s.settings.church || {}) : null, () => ovEl(o));
     }
   }
   // one overlay: a lower third, the ticker, the logo bug (the church's, or the operator's picture), the spinning logo
