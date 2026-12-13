@@ -36,6 +36,7 @@
     setlist: [],
     bibleList: [],
     rundown: [],
+    slideEdit: {},
     ltList: [],
     annList: [], videoList: [], musicList: [],
     vplay: null, music: null, held: {},

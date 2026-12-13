@@ -252,6 +252,35 @@ details summary { cursor: pointer; }
 .chlogo .btn { white-space: nowrap; }
 .chlg { width: 40px; height: 40px; object-fit: contain; border-radius: 8px; background: #20262e; padding: 4px; flex: none; }
 
+/* ---------- slide controls and editing */
+.prctl { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 12px; margin-bottom: 12px; align-items: start; }
+.prbig { position: relative; aspect-ratio: 16 / 9; border-radius: 8px; background: #000 center / contain no-repeat; outline: 1px solid var(--ih-line); border: 2px solid transparent; }
+.prbig.live { border-color: var(--ih-live); }
+.prbig.none { background-image: none !important; }
+.prbig span { position: absolute; left: 0; right: 0; bottom: 0; padding: 16px 10px 6px; font-size: 12px; font-weight: 600; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.8)); border-radius: 0 0 6px 6px; }
+.prbig.nx { cursor: pointer; opacity: .9; }
+.prbig.nx:hover { opacity: 1; outline-color: var(--ih-accent); }
+.prside { display: flex; flex-direction: column; gap: 8px; }
+.prbtns { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.prbtns > .btn:not(.btn-sm) { flex: 1; padding: 8px 0; font-size: 18px; }
+.prnum { display: flex; align-items: center; gap: 4px; }
+.prnum input { width: 52px; text-align: center; font-weight: 700; }
+.prnum small { color: var(--bs-secondary-color); white-space: nowrap; }
+.prsec { display: flex; align-items: center; gap: 4px; font-size: 12.5px; margin: 0; }
+.prsec select { width: auto; }
+#prLoop.active { background: var(--ih-accent); border-color: var(--ih-accent); color: var(--ih-on, #fff); }
+#prEdit.active { background: var(--bs-secondary-bg); }
+.predit { background: var(--ih-panel); border: 1px dashed var(--ih-accent); border-radius: 8px; padding: 8px 10px; flex-wrap: wrap; }
+.predit label { display: flex; align-items: center; gap: 6px; margin: 0; }
+.predit input { width: 220px; }
+.slides.editing .tile { cursor: grab; }
+.tile.hid { opacity: .35; }
+.tile.drag { opacity: .4; }
+.tile.over { border-color: var(--ih-gold); }
+.sted { position: absolute; right: 4px; bottom: 4px; display: flex; gap: 3px; }
+.sted button { border: 0; border-radius: 4px; background: rgba(0,0,0,.7); color: #fff; width: 26px; height: 24px; font-size: 12px; padding: 0; }
+.sted button:hover { background: var(--ih-accent); }
+@media (max-width: 900px) { .prctl { grid-template-columns: 1fr; } }
 /* ---------- Bible search: suggestions, Browse grid, highlights */
 .kjsug { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: -2px 0 8px; min-height: 0; }
 .kjsug:empty { display: none; }
