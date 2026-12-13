@@ -180,7 +180,34 @@
         <span class="hint m-0" id="prMsg"></span>
       </div>
       <div class="decks" id="prDecks"></div>
-      <div class="toolbar" id="prBar" style="display:none"><b id="prName"></b> <button class="btn btn-sm btn-outline-danger ms-auto" id="prDel"><i class="bi bi-trash"></i> Delete</button></div>
+      <div class="toolbar" id="prBar" style="display:none"><b id="prName"></b>
+        <button class="btn btn-sm btn-outline-secondary" id="prEdit" title="Change the order, leave slides out, rename"><i class="bi bi-pencil-square"></i> Edit slides</button>
+        <button class="btn btn-sm btn-outline-danger ms-auto" id="prDel"><i class="bi bi-trash"></i> Delete</button></div>
+      <div class="prctl" id="prCtl" style="display:none">
+        <div class="prbig" id="prCur"><span></span></div>
+        <div class="prside">
+          <div class="prbig nx" id="prNx" title="Next slide"><span></span></div>
+          <div class="prbtns">
+            <button class="btn btn-outline-secondary" id="prFirst" title="First slide (Home)"><i class="bi bi-skip-start-fill"></i></button>
+            <button class="btn btn-outline-secondary" id="prPrev" title="Previous slide (←)"><i class="bi bi-caret-left-fill"></i></button>
+            <span class="prnum"><input id="prNum" class="form-control form-control-sm" inputmode="numeric" title="Go to a slide"><small id="prOf"></small></span>
+            <button class="btn btn-primary" id="prNext" title="Next slide (→)"><i class="bi bi-caret-right-fill"></i></button>
+            <button class="btn btn-outline-secondary" id="prLast" title="Last slide (End)"><i class="bi bi-skip-end-fill"></i></button>
+          </div>
+          <div class="prbtns">
+            <button class="btn btn-sm btn-success" id="prStart" title="The first slide (or the one in Preview) straight onto the hall screen"><i class="bi bi-broadcast"></i> Start</button>
+            <button class="btn btn-sm btn-outline-secondary" id="prLoop"><i class="bi bi-play-circle"></i> Play on its own</button>
+            <label class="prsec">every <select id="prSec" class="form-select form-select-sm"><option>3</option><option>5</option><option selected>8</option><option>10</option><option>15</option><option>20</option><option>30</option><option>60</option></select> s</label>
+          </div>
+        </div>
+      </div>
+      <div class="toolbar predit" id="prEditBar" style="display:none">
+        <label>Name <input id="prTitle" class="form-control form-control-sm"></label>
+        <span class="hint m-0">Drag a slide, or use its arrows, to change the order; <i class="bi bi-eye-slash"></i> leaves it out of the show.</span>
+        <button class="btn btn-sm btn-outline-secondary" id="prShowAll"><i class="bi bi-eye"></i> Show all</button>
+        <button class="btn btn-sm btn-outline-secondary" id="prReset"><i class="bi bi-arrow-counterclockwise"></i> As imported</button>
+        <button class="btn btn-sm btn-primary" id="prEditDone"><i class="bi bi-check-lg"></i> Done</button>
+      </div>
       <div class="tiles slides" id="prSlides"></div>
       <p class="hint">PowerPoint or PDF (Windows: PowerPoint must be installed for PowerPoint files), Keynote, PowerPoint or PDF (Mac: with Keynote). Videos inside a presentation do not come across: put them in Hall Media. Click a slide for Preview, then Out (or <kbd>Enter</kbd>). On the hall screen <kbd>→</kbd> <kbd>PgDn</kbd> next slide, <kbd>←</kbd> <kbd>PgUp</kbd> back (a clicker works too).</p>
     </div>

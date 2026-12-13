@@ -35,6 +35,7 @@
     setlist: [],
     bibleList: [],
     rundown: [],
+    slideEdit: {},
     annList: [], videoList: [], musicList: [],
     vplay: null, music: null, held: {},
     settings: { lyrics: 'app', bible: 'app', two: true, ld: '127.0.0.1:4000', bs: '', stinger: true, ownBg: false, foot: {}, designs: {}, bug: { src: '', pos: 'tr', size: 12, alpha: 100 }, st: { pick: 1, own: {} }, gfx: {}, church: {} },

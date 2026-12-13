@@ -701,43 +701,88 @@
   document.addEventListener('displays', () => { drawScreenList(); try { rdDrawn = ''; drawRundown(APP.state); } catch (e) {} });   // the rundown may not be ready yet
 
   // ---------- presentations: slide pictures (made by the app from PowerPoint / Keynote / PDF / a folder of pictures)
-  let decks = [], deck = store.get('deck', '');
+  // the slides are pictures, so their words cannot change here; what can: the order, which slides are left out, the name
+  // shown (state.slideEdit[deck] = { order: [files], hide: [files], title }). Every slide of the import stays in its folder.
+  let rawDecks = [], decks = [], deck = store.get('deck', ''), prEditing = false, edDrawn = '', loopT = null;
+  const edOf = (s, name) => ((s || APP.state).slideEdit || {})[name] || {};
+  const allOf = d => { const e = edOf(null, d.name), o = (e.order || []).filter(f => d.slides.includes(f)); return o.concat(d.slides.filter(f => !o.includes(f))); };
+  function applyEdits() {
+    decks = rawDecks.map(d => { const e = edOf(null, d.name), hide = e.hide || [], all = allOf(d); return { name: d.name, title: e.title || d.name, all, hide, slides: all.filter(f => !hide.includes(f)) }; });
+  }
   const slideOf = (d, i) => ({ type: 'slide', deck: d.name, index: i, file: d.slides[i], count: d.slides.length });
   const slideUrl = (d, f) => '/__slide/' + encodeURIComponent(d) + '/' + encodeURIComponent(f);
   async function loadDecks() {
-    try { decks = ((await (await fetch('/__pres', { cache: 'no-store' })).json()).decks) || []; } catch (e) { decks = []; }
+    try { rawDecks = ((await (await fetch('/__pres', { cache: 'no-store' })).json()).decks) || []; } catch (e) { rawDecks = []; }
+    applyEdits();
     if (!decks.some(d => d.name === deck)) deck = decks[0] ? decks[0].name : '';
     drawDecks();
   }
+  const curDeck = () => decks.find(x => x.name === deck);
   function drawDecks() {
     $('#prDecks').innerHTML = decks.length ? '' : '<div class="empty">No presentations yet: import one.</div>';
     for (const d of decks) {
       const b = document.createElement('button');
-      b.textContent = d.name + ' (' + d.slides.length + ')'; b.classList.toggle('on', d.name === deck);
-      b.onclick = () => { deck = d.name; store.set('deck', deck); drawDecks(); };
+      b.textContent = d.title + ' (' + d.slides.length + ')'; b.classList.toggle('on', d.name === deck);
+      b.onclick = () => { deck = d.name; store.set('deck', deck); prEditing = false; drawDecks(); };
       $('#prDecks').appendChild(b);
     }
-    const d = decks.find(x => x.name === deck);
-    $('#prBar').style.display = d ? '' : 'none';
+    const d = curDeck();
+    $('#prBar').style.display = $('#prCtl').style.display = d ? '' : 'none';
+    $('#prEditBar').style.display = d && prEditing ? '' : 'none';
+    $('#prEdit').classList.toggle('active', prEditing);
+    $('#prSlides').classList.toggle('editing', prEditing);
     $('#prSlides').innerHTML = '';
     if (!d) return;
-    $('#prName').textContent = d.name;
-    d.slides.forEach((f, i) => {
-      const t = document.createElement('div');
-      t.className = 'tile'; t.dataset.slide = d.name + '|' + i;
+    $('#prName').textContent = d.title;
+    if (prEditing) { $('#prTitle').value = edOf(null, d.name).title || ''; $('#prTitle').placeholder = d.name; }
+    const list = prEditing ? d.all : d.slides;
+    list.forEach((f, k) => {
+      const t = document.createElement('div'), hid = d.hide.includes(f), i = d.slides.indexOf(f);
+      t.className = 'tile' + (hid ? ' hid' : ''); t.dataset.slide = d.name + '|' + i; t.dataset.f = f;
       t.style.backgroundImage = `url("${slideUrl(d.name, f)}")`;
-      t.innerHTML = `<em>${i + 1}</em>`;
-      t.onclick = () => toPreview(slideOf(d, i));
+      t.innerHTML = `<em>${hid ? '<i class="bi bi-eye-slash"></i>' : i + 1}</em>` + (prEditing
+        ? `<div class="sted"><button data-e="l" title="Earlier"><i class="bi bi-arrow-left"></i></button><button data-e="h" title="${hid ? 'Show it again' : 'Leave it out of the show'}"><i class="bi bi-eye${hid ? '' : '-slash'}"></i></button><button data-e="r" title="Later"><i class="bi bi-arrow-right"></i></button></div>` : '');
+      if (prEditing) {
+        t.draggable = true;
+        t.ondragstart = e => { e.dataTransfer.setData('text/plain', f); t.classList.add('drag'); };
+        t.ondragend = () => t.classList.remove('drag');
+        t.ondragover = e => { e.preventDefault(); t.classList.add('over'); };
+        t.ondragleave = () => t.classList.remove('over');
+        t.ondrop = e => { e.preventDefault(); t.classList.remove('over'); const from = e.dataTransfer.getData('text/plain'); if (from && from !== f) slideMove(d, from, d.all.indexOf(f)); };
+        t.onclick = e => {
+          const b = e.target.closest('[data-e]'); if (!b) return;
+          if (b.dataset.e === 'h') return slideHide(d, f, !hid);
+          slideMove(d, f, k + (b.dataset.e === 'l' ? -1 : 1));
+        };
+      } else t.onclick = () => toPreview(slideOf(d, i));
       $('#prSlides').appendChild(t);
     });
     markSlides(APP.state);
   }
+  // after a change of order / left-out slides: a slide of this deck on the hall screen or in Preview keeps its picture
+  const reslide = (s, name) => {
+    const e = edOf(s, name), raw = rawDecks.find(x => x.name === name); if (!raw) return;
+    const o = (e.order || []).filter(f => raw.slides.includes(f)), all = o.concat(raw.slides.filter(f => !o.includes(f))), sl = all.filter(f => !(e.hide || []).includes(f));
+    for (const w of ['program', 'preview']) { const m = s[w].main; if (m && m.type === 'slide' && m.deck === name) { const i = sl.indexOf(m.file); if (i >= 0) { m.index = i; m.count = sl.length; } } }
+  };
+  const slideEd = (d, fn) => APP.change(s => { s.slideEdit = s.slideEdit || {}; const e = s.slideEdit[d.name] = s.slideEdit[d.name] || {}; fn(e); reslide(s, d.name); });
+  const slideMove = (d, f, to) => {
+    const all = d.all.slice(), from = all.indexOf(f); if (from < 0 || to < 0 || to >= all.length) return;
+    all.splice(from, 1); all.splice(to, 0, f); return slideEd(d, e => { e.order = all; });
+  };
+  const slideHide = (d, f, on) => slideEd(d, e => { const h = new Set(e.hide || []); on ? h.add(f) : h.delete(f); e.hide = [...h]; if (on && h.size >= d.all.length) { h.delete(f); e.hide = [...h]; toast('At least one slide stays in the show', 'info'); } });
+  $('#prEdit').onclick = () => { prEditing = !prEditing; drawDecks(); };
+  $('#prEditDone').onclick = () => { prEditing = false; drawDecks(); };
+  $('#prTitle').onchange = () => { const d = curDeck(); if (d) slideEd(d, e => { e.title = $('#prTitle').value.trim(); }); };
+  $('#prShowAll').onclick = () => { const d = curDeck(); if (d) slideEd(d, e => { e.hide = []; }); };
+  $('#prReset').onclick = async () => { const d = curDeck(); if (d && await ask('Back to the imported order?', 'Every slide is shown again in the order of the file, with its own name.', 'Reset')) APP.change(s => { if (s.slideEdit) delete s.slideEdit[d.name]; reslide(s, d.name); }); };
+
   function markSlides(s) {
     const at = m => m && m.type === 'slide' ? m.deck + '|' + m.index : '';
     const pg = at(s.program.main), pv = at(s.preview.main);
     $$('#prSlides .tile').forEach(t => { t.classList.toggle('prog', t.dataset.slide === pg); t.classList.toggle('prev', t.dataset.slide === pv && pv !== pg); });
+    drawCtl(s);
   }
-  APP.onState(markSlides);
   const importPres = async folder => {
     $('#prMsg').textContent = folder ? 'Choose the folder...' : 'Choose the file... (PowerPoint can take a moment)';
     const r = await APP.post('/__pres/import?kind=' + (folder ? 'folder' : 'file'));
@@ -748,23 +793,84 @@
   $('#prImport').onclick = () => importPres(false);
   $('#prImportDir').onclick = () => importPres(true);
   $('#prOpen').onclick = () => APP.post('/__pres/open');
-  $('#prDel').onclick = async () => { if (!deck || !(await ask('Delete these slides?', 'The slide pictures of "' + deck + '" are deleted. Your original file is not touched.', 'Delete'))) return; await APP.post('/__pres/delete?name=' + encodeURIComponent(deck)); deck = ''; loadDecks(); };
+  $('#prDel').onclick = async () => { if (!deck || !(await ask('Delete these slides?', 'The slide pictures of "' + deck + '" are deleted. Your original file is not touched.', 'Delete'))) return; await APP.post('/__pres/delete?name=' + encodeURIComponent(deck)); APP.change(s => { if (s.slideEdit) delete s.slideEdit[deck]; }); deck = ''; loadDecks(); };
   // P: the chosen presentation to Preview (the slide in Preview, or the first)
   const pres = () => {
-    const d = decks.find(x => x.name === deck); if (!d) { tab('pres'); return; }
+    const d = curDeck(); if (!d) { tab('pres'); return; }
     const m = APP.state.preview.main, i = m && m.type === 'slide' && m.deck === d.name ? m.index : 0;
     return toPreview(slideOf(d, i));
   };
   // arrows / clicker: the slide on the hall screen if one is up, otherwise the one in Preview
-  const step = n => APP.change(s => {
+  const step = (n, wrap) => APP.change(s => {
     const where = s.program.main && s.program.main.type === 'slide' ? 'program' : s.preview.main && s.preview.main.type === 'slide' ? 'preview' : null;
     if (!where) return;
     const m = s[where].main, d = decks.find(x => x.name === m.deck);
     if (!d) return;
-    const i = Math.max(0, Math.min(d.slides.length - 1, m.index + n));
+    const N = d.slides.length, at = Math.max(0, d.slides.indexOf(m.file));
+    const i = wrap ? (at + n + N) % N : Math.max(0, Math.min(N - 1, at + n));
     s[where].main = slideOf(d, i);
-    if (where === 'program' && s.preview.main && s.preview.main.type === 'slide' && s.preview.main.deck === d.name) s.preview.main = slideOf(d, Math.min(d.slides.length - 1, i + 1));   // Preview: the next slide
+    if (where === 'program' && s.preview.main && s.preview.main.type === 'slide' && s.preview.main.deck === d.name) s.preview.main = slideOf(d, Math.min(N - 1, i + 1));   // Preview: the next slide
   });
+
+  // ---------- the slide controls: what is on the hall screen and what comes next, first / previous / next / last,
+  // go to a number, start the show, play on its own (every few seconds, round and round)
+  const liveDeck = s => { const m = s.program.main; return m && m.type === 'slide' ? m : null; };
+  // where the buttons act: the hall screen when it shows this deck; otherwise Preview (this deck's slide there, or the first)
+  const goSlide = i => {
+    const d = curDeck(); if (!d) return;
+    i = Math.max(0, Math.min(d.slides.length - 1, i));
+    return APP.change(s => {
+      const lv = liveDeck(s);
+      if (lv && lv.deck === d.name) { s.program.main = slideOf(d, i); if (s.preview.main && s.preview.main.type === 'slide' && s.preview.main.deck === d.name) s.preview.main = slideOf(d, Math.min(d.slides.length - 1, i + 1)); }
+      else s.preview.main = slideOf(d, i);
+    });
+  };
+  const ctlAt = () => {
+    const d = curDeck(), s = APP.state; if (!d) return -1;
+    const m = [s.program.main, s.preview.main].find(x => x && x.type === 'slide' && x.deck === d.name);
+    return m ? Math.max(0, d.slides.indexOf(m.file)) : -1;
+  };
+  $('#prFirst').onclick = () => goSlide(0);
+  $('#prLast').onclick = () => { const d = curDeck(); if (d) goSlide(d.slides.length - 1); };
+  $('#prPrev').onclick = () => { const a = ctlAt(); goSlide(a < 0 ? 0 : a - 1); };
+  $('#prNext').onclick = () => { const a = ctlAt(); goSlide(a < 0 ? 0 : a + 1); };
+  $('#prNum').onchange = () => { const n = parseInt($('#prNum').value, 10); if (n > 0) goSlide(n - 1); };
+  $('#prNum').onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); $('#prNum').onchange(); $('#prNum').blur(); } };
+  // Start: this deck's first slide (or the one chosen in Preview) straight onto the hall screen, the next one in Preview
+  $('#prStart').onclick = async () => {
+    const d = curDeck(); if (!d) return;
+    const pv = APP.state.preview.main, i = pv && pv.type === 'slide' && pv.deck === d.name ? Math.max(0, d.slides.indexOf(pv.file)) : 0;
+    await toPreview(slideOf(d, i)); await take();
+    if (d.slides.length > i + 1) toPreview(slideOf(d, i + 1));
+  };
+  // play on its own
+  const loopStop = () => { clearInterval(loopT); loopT = null; $('#prLoop').classList.remove('active'); $('#prLoop').innerHTML = '<i class="bi bi-play-circle"></i> Play on its own'; };
+  $('#prLoop').onclick = async () => {
+    if (loopT) return loopStop();
+    const d = curDeck(); if (!d) return;
+    const lv = liveDeck(APP.state); if (!lv || lv.deck !== d.name) await $('#prStart').onclick();
+    const sec = Math.max(2, +$('#prSec').value || 8);
+    loopT = setInterval(() => { const l = liveDeck(APP.state); if (!l) return loopStop(); step(1, true); }, sec * 1000);
+    $('#prLoop').classList.add('active'); $('#prLoop').innerHTML = '<i class="bi bi-pause-circle"></i> Stop';
+  };
+  $('#prSec').onchange = () => { store.set('prSec', $('#prSec').value); if (loopT) { loopStop(); $('#prLoop').onclick(); } };
+  $('#prSec').value = store.get('prSec', '8');
+  function drawCtl(s) {
+    const d = curDeck(); if (!d) return;
+    const lv = liveDeck(s), on = lv && lv.deck === d.name, a = ctlAt(), N = d.slides.length;
+    const big = (el, f, lab) => { el.style.backgroundImage = f ? `url("${slideUrl(d.name, f)}")` : ''; el.querySelector('span').textContent = lab; el.classList.toggle('none', !f); };
+    big($('#prCur'), a >= 0 ? d.slides[a] : '', on ? 'On the hall screen: ' + (a + 1) + ' of ' + N : a >= 0 ? 'In Preview: ' + (a + 1) + ' of ' + N : 'Nothing yet: press Start');
+    big($('#prNx'), d.slides[a + 1] || '', a + 1 < N ? 'Next: ' + (a + 2) : 'The end');
+    $('#prCur').classList.toggle('live', !!on);
+    if (document.activeElement !== $('#prNum')) $('#prNum').value = a >= 0 ? a + 1 : '';
+    $('#prOf').textContent = 'of ' + N;
+    $('#prPrev').disabled = $('#prFirst').disabled = a <= 0;
+    $('#prNext').disabled = $('#prLast').disabled = a >= N - 1;
+    if (loopT && !lv) loopStop();
+  }
+  $('#prNx').onclick = () => $('#prNext').onclick();
+  APP.onState(s => { const k = JSON.stringify(s.slideEdit || {}); if (k !== edDrawn) { edDrawn = k; applyEdits(); drawDecks(); } });
+  APP.onState(markSlides);
   loadDecks();
 
   // ---------- Preview / Out / Hide on top of every section
@@ -1341,6 +1447,8 @@
     const act = {
       Enter: take, ' ': words, Escape: clearMain, l: lyrics, b: bible, p: pres,
       ArrowRight: () => move(1), ArrowDown: () => move(1), PageDown: () => move(1), ArrowLeft: () => move(-1), ArrowUp: () => move(-1), PageUp: () => move(-1),
+      Home: () => { const m = [APP.state.program.main, APP.state.preview.main].find(x => x && x.type === 'slide'); if (m) return step(-9999); },
+      End: () => { const m = [APP.state.program.main, APP.state.preview.main].find(x => x && x.type === 'slide'); if (m) return step(9999); },
       a: async () => { if (last === 'bible') { if (APP.state.settings.bible === 'bs') await bibleFollow(); } else await lyrics(); take(); },
       0: () => setBg({ kind: 'black' }), t: ticker, n: upNext, o: () => fx('logo'), c: () => B.campReveal && fx('camp'), r: () => ovPreview('spin'), F1: () => ovToggle(0), F2: () => ovToggle(1), F3: () => ovToggle(2), F4: () => ovToggle(3), F5: () => ovToggle(4), F6: () => ovToggle(5), F7: () => ovToggle(6), F8: () => ovToggle(7),
       s: () => APP.change(s => { s.settings.stinger = !s.settings.stinger; }),
