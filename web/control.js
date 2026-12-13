@@ -664,7 +664,7 @@
   const upNext = () => { $('#ltKind').value = 'upnext'; ltForm(); return ovPreview('lt'); };
   const ticker = () => ovPreview('ticker');
 
-  // ---------- backgrounds: Hall Media, moving backgrounds, stills (the first nine get the keys 1-9)
+  // ---------- backgrounds: Hall Media, moving backgrounds, stills (the first nine get the keys F1-F9: Settings › Shortcuts)
   $('#vidSound').checked = store.get('vidSound', false); $('#vidSound').onchange = () => store.set('vidSound', $('#vidSound').checked);
   $('#vidOnce').checked = store.get('vidOnce', false); $('#vidOnce').onchange = () => store.set('vidOnce', $('#vidOnce').checked);
   $('#stinger').onchange = () => APP.change(s => { s.settings.stinger = $('#stinger').checked; });
@@ -1909,23 +1909,125 @@
     if (s.settings.lyrics !== 'ld' && s.live) return lineStep(n);
   };
 
-  // ---------- keys
+  // ---------- keys (shortcuts): each action has one or more keys; Settings › Shortcuts changes them
+  // (settings.keys = { action id: [keys] }, only the ones changed from the defaults). A key is "1", "A", "F2", "Space",
+  // "ArrowRight", with Ctrl+ / Shift+ / Alt+ in front when held.
+  const slideEnd = n => { const m = [APP.state.program.main, APP.state.preview.main].find(x => x && x.type === 'slide'); if (m) return step(n); };
+  const KEYACT = [
+    ['Show', 'take', 'Take (Preview out)', ['Enter'], () => take()],
+    ['Show', 'words', 'Words on / off', ['Space'], () => words()],
+    ['Show', 'clear', 'Clear the words / slide', ['Escape'], () => clearMain()],
+    ['Show', 'black', 'Black background', ['0'], () => setBg({ kind: 'black' })],
+    ['Show', 'full', 'Full screen on / off', ['F'], () => setOut({ full: !$('#full').checked, show: true })],
+    ['Show', 'stinger', 'Wipe on / off', ['S'], () => APP.change(s => { s.settings.stinger = !s.settings.stinger; })],
+    ['Words', 'lyrics', 'Lyrics to Preview', ['L'], () => lyrics()],
+    ['Words', 'bible', 'Bible', ['B'], () => bible()],
+    ['Words', 'pres', 'Slides to Preview', ['P'], () => pres()],
+    ['Words', 'again', 'The last of Lyrics / Bible, out', ['A'], async () => { if (last === 'bible') { if (APP.state.settings.bible === 'bs') await bibleFollow(); } else await lyrics(); take(); }],
+    ['Words', 'next', 'Next (slide, verse, line)', ['ArrowRight', 'ArrowDown', 'PageDown'], () => move(1)],
+    ['Words', 'back', 'Back', ['ArrowLeft', 'ArrowUp', 'PageUp'], () => move(-1)],
+    ['Words', 'first', 'First slide', ['Home'], () => slideEnd(-9999)],
+    ['Words', 'lastSlide', 'Last slide', ['End'], () => slideEnd(9999)],
+    ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => ['Overlays', 'ov' + n, 'Overlay ' + n + ' in / out', [String(n)], () => ovToggle(n - 1)]),
+    ['Overlays', 'ticker', 'Ticker', ['T'], () => ticker()],
+    ['Overlays', 'upnext', 'Up Next', ['N'], () => upNext()],
+    ['Overlays', 'spin', 'Spin', ['R'], () => ovPreview('spin')],
+    ['Overlays', 'opener', 'Opener', ['O'], () => fx('logo')],
+    ...(B.campReveal ? [['Overlays', 'camp', 'Camp reveal', ['C'], () => fx('camp')]] : []),
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => ['Backgrounds', 'bg' + n, 'Background ' + n + ' to Preview', ['F' + n], () => bgs[n - 1] && bgPreview(bgs[n - 1].b)]),
+    ['Rundown', 'rdNext', 'Rundown: next to Preview', [], () => $('#rdNext').click()],
+    ['Rundown', 'rdGo', 'Rundown: Go', [], () => $('#rdGo').click()],
+  ].map(([group, id, label, def, run]) => ({ group, id, label, def, run }));
+  const keysOf = (a, s) => { const k = ((s || APP.state).settings.keys || {})[a.id]; return Array.isArray(k) ? k : a.def; };
+  // the key pressed, as a name ("Ctrl+Shift+K"); the number row and the number pad are the same; letters by position
+  function keyName(e) {
+    let k = e.key;
+    if (/^Digit\d$/.test(e.code) || /^Numpad\d$/.test(e.code)) k = e.code.slice(-1);
+    else if (/^Key[A-Z]$/.test(e.code)) k = e.code.slice(3);
+    else if (k === ' ') k = 'Space';
+    else if (k.length === 1) k = k.toUpperCase();
+    if (['Control', 'Shift', 'Alt', 'Meta', 'OS'].includes(k)) return '';
+    return (e.ctrlKey || e.metaKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + k;
+  }
+  const KEYSHOW = { ArrowRight: '→', ArrowLeft: '←', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc', PageUp: 'PgUp', PageDown: 'PgDn' };
+  const keyShow = k => k.split('+').map(p => KEYSHOW[p] || p).join(' + ');
   addEventListener('keydown', e => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target;
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) { if (e.key === 'Escape') t.blur(); return; }
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) { if (e.key === 'Escape') t.blur(); return; }
     if (document.querySelector('.swal2-container')) return;   // a question is open
-    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    const act = {
-      Enter: take, ' ': words, Escape: clearMain, l: lyrics, b: bible, p: pres,
-      ArrowRight: () => move(1), ArrowDown: () => move(1), PageDown: () => move(1), ArrowLeft: () => move(-1), ArrowUp: () => move(-1), PageUp: () => move(-1),
-      Home: () => { const m = [APP.state.program.main, APP.state.preview.main].find(x => x && x.type === 'slide'); if (m) return step(-9999); },
-      End: () => { const m = [APP.state.program.main, APP.state.preview.main].find(x => x && x.type === 'slide'); if (m) return step(9999); },
-      a: async () => { if (last === 'bible') { if (APP.state.settings.bible === 'bs') await bibleFollow(); } else await lyrics(); take(); },
-      0: () => setBg({ kind: 'black' }), t: ticker, n: upNext, o: () => fx('logo'), c: () => B.campReveal && fx('camp'), r: () => ovPreview('spin'), F1: () => ovToggle(0), F2: () => ovToggle(1), F3: () => ovToggle(2), F4: () => ovToggle(3), F5: () => ovToggle(4), F6: () => ovToggle(5), F7: () => ovToggle(6), F8: () => ovToggle(7),
-      s: () => APP.change(s => { s.settings.stinger = !s.settings.stinger; }),
-      f: () => setOut({ full: !$('#full').checked, show: true }),
-    }[k] || (/^[1-9]$/.test(k) && bgs[+k - 1] ? () => bgPreview(bgs[+k - 1].b) : null);
-    if (act) { e.preventDefault(); act(); }
+    const k = keyName(e); if (!k) return;
+    const a = KEYACT.find(x => keysOf(x).includes(k));
+    if (a) { e.preventDefault(); a.run(); }
   });
+
+  // Settings › Shortcuts
+  const keySave = (id, list) => APP.change(s => {
+    s.settings.keys = s.settings.keys || {};
+    const a = KEYACT.find(x => x.id === id);
+    if (JSON.stringify(list) === JSON.stringify(a.def)) delete s.settings.keys[id]; else s.settings.keys[id] = list;
+  });
+  // press the new key; a key that another action uses moves here (after a yes)
+  async function keyRecord(a, old) {
+    let got = '';
+    const r = await Swal.fire({
+      title: (old ? 'Replace ' + keyShow(old) : 'A new key') + ' for “' + a.label + '”',
+      html: '<div class="keyrec"><span id="keyGot">Press a key…</span></div><p class="small text-body-secondary mt-2 mb-0">Letters, numbers, F1-F12, arrows, Space, Enter, Esc..., with Ctrl, Shift or Alt if you like.</p>',
+      showCancelButton: true, confirmButtonText: 'Use this key', allowEscapeKey: false, allowEnterKey: false,
+      didOpen: p => {
+        const ok = p.querySelector('.swal2-confirm'); ok.disabled = true;
+        p._kh = e => { const k = keyName(e); if (!k) return; e.preventDefault(); e.stopPropagation(); got = k; p.querySelector('#keyGot').innerHTML = '<kbd>' + esc(keyShow(k)) + '</kbd>'; ok.disabled = false; };
+        document.addEventListener('keydown', p._kh, true);
+      },
+      willClose: p => document.removeEventListener('keydown', p._kh, true),
+    });
+    if (!r.isConfirmed || !got || got === old) return;
+    const other = KEYACT.find(x => x !== a && keysOf(x).includes(got));
+    if (other && !(await ask(keyShow(got) + ' is used for “' + other.label + '”', 'Use it for “' + a.label + '” instead? “' + other.label + '” loses this key.', 'Use it here'))) return;
+    await APP.change(s => {
+      s.settings.keys = s.settings.keys || {};
+      const put = (x, list) => { if (JSON.stringify(list) === JSON.stringify(x.def)) delete s.settings.keys[x.id]; else s.settings.keys[x.id] = list; };
+      if (other) put(other, keysOf(other, s).filter(k => k !== got));
+      const cur = keysOf(a, s).filter(k => k !== got), i = old ? cur.indexOf(old) : -1;
+      if (i >= 0) cur[i] = got; else cur.push(got);
+      put(a, cur);
+    });
+  }
+  let keysDrawn = '';
+  function drawKeys(s) {
+    const key = JSON.stringify(s.settings.keys || {}); if (key === keysDrawn) return; keysDrawn = key;
+    keyHints(s);
+    const box = $('#keyList'); let h = '', g = '';
+    for (const a of KEYACT) {
+      if (a.group !== g) { g = a.group; h += `<div class="kg">${esc(g)}</div>`; }
+      const L = keysOf(a, s), changed = JSON.stringify(L) !== JSON.stringify(a.def);
+      h += `<div class="kr" data-id="${a.id}"><span class="kl">${esc(a.label)}${changed ? ' <i class="bi bi-dot text-warning" title="Changed"></i>' : ''}</span><span class="kk">`
+        + L.map(k => `<button class="kb" data-k="${esc(k)}" title="Click to replace"><kbd>${esc(keyShow(k))}</kbd><i class="bi bi-x" data-x="${esc(k)}" title="Remove this key"></i></button>`).join('')
+        + `<button class="btn btn-sm btn-link p-0 ms-1" data-add title="Add a key"><i class="bi bi-plus-circle"></i></button>`
+        + (changed ? `<button class="btn btn-sm btn-link p-0 ms-1 text-body-secondary" data-def title="Back to ${esc(a.def.map(keyShow).join(', ') || 'no key')}"><i class="bi bi-arrow-counterclockwise"></i></button>` : '')
+        + '</span></div>';
+    }
+    box.innerHTML = h;
+  }
+  $('#keyList').onclick = e => {
+    const row = e.target.closest('.kr'); if (!row) return;
+    const a = KEYACT.find(x => x.id === row.dataset.id);
+    const x = e.target.closest('[data-x]'); if (x) { e.stopPropagation(); return keySave(a.id, keysOf(a).filter(k => k !== x.dataset.x)); }
+    if (e.target.closest('[data-def]')) return keySave(a.id, a.def.slice());
+    if (e.target.closest('[data-add]')) return keyRecord(a, '');
+    const b = e.target.closest('.kb'); if (b) return keyRecord(a, b.dataset.k);
+  };
+  $('#keyReset').onclick = async () => { if (await ask('Back to the built-in keys?', 'Every shortcut goes back to how the app came.', 'Reset')) APP.change(s => { s.settings.keys = {}; }); };
+  // the tips and small labels on the buttons show the keys as they are set now
+  const KEYHINT = [['[data-tab=lyrics]', 'lyrics'], ['[data-tab=bible]', 'bible'], ['[data-tab=pres]', 'pres'], ['[data-tab=lt]', 'upnext'],
+    ['[data-tab=ticker]', 'ticker'], ['[data-tab=bg]', 'bg1', 'bg9'], ['#full', 'full', null, true], ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => [`.ov[data-i="${n - 1}"] .num`, 'ov' + n])];
+  const keyFirst = (id, s) => { const a = KEYACT.find(x => x.id === id); const k = a && keysOf(a, s)[0]; return k ? keyShow(k) : ''; };
+  function keyHints(s) {
+    for (const [sel, id, id2, parent] of KEYHINT) {
+      let el = document.querySelector(sel); if (!el) continue; if (parent) el = el.closest('[title]');
+      const k = keyFirst(id, s), k2 = id2 ? keyFirst(id2, s) : '', hint = k && k2 ? k + '-' + k2 : k;
+      el.title = el.title.replace(/ \([^()]*\)$/, '') + (hint ? ' (' + hint + ')' : '');
+    }
+    [['#take', 'take'], ['#words', 'words'], ['#clearMain', 'clear']].forEach(([sel, id]) => { const sm = document.querySelector(sel + ' small'); if (sm) sm.textContent = keyFirst(id, s); });
+  }
+  APP.onState(drawKeys);
 })();

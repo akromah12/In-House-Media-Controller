@@ -329,3 +329,18 @@ details summary { cursor: pointer; }
 .rdpicklist .rpi { padding: 5px 12px 5px 18px; font-size: 13px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rdpicklist .rpi:hover, .rdpicklist .rpi.on { background: var(--ih-accent); color: var(--ih-on, #fff); }
 .rdpicklist .rpn { padding: 3px 18px 6px; font-size: 12px; color: var(--bs-secondary-color); }
+
+/* ---------- Settings › Shortcuts */
+.keylist { columns: 2 340px; column-gap: 28px; font-size: 13px; }
+.keylist .kg { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ih-accent); margin: 10px 0 3px; break-after: avoid; }
+.keylist .kr { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--ih-line); break-inside: avoid; }
+.keylist .kl { color: var(--bs-body-color); }
+.keylist .kk { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.keylist .kb { border: 0; background: none; padding: 0; display: inline-flex; align-items: center; cursor: pointer; }
+.keylist .kb kbd { background: var(--bs-secondary-bg); color: var(--bs-body-color); border: 1px solid var(--ih-line); border-radius: 5px; padding: 1px 7px; font-size: 12px; min-width: 24px; text-align: center; }
+.keylist .kb:hover kbd { border-color: var(--ih-accent); color: var(--ih-accent); }
+.keylist .kb i { font-size: 13px; color: var(--bs-secondary-color); margin-left: 1px; visibility: hidden; }
+.keylist .kb:hover i { visibility: visible; }
+.keylist .kb i:hover { color: var(--bs-danger); }
+.keyrec { font-size: 15px; padding: 18px; border: 2px dashed var(--ih-accent); border-radius: 10px; }
+.keyrec kbd { font-size: 22px; padding: 4px 14px; }
