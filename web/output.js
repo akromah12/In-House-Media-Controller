@@ -70,8 +70,8 @@
   };
 
   const L = {
-    bg: slot($('#bg')), loop: slot($('#loop')), main: slot($('#main'), noOwnBg),
-    lt: slot($('#lt')), ticker: slot($('#ticker')), fx: slot($('#fx')),
+    bg: slot($('#bg')), main: slot($('#main'), noOwnBg), fx: slot($('#fx')),
+    ov: [1, 2, 3, 4].map(n => slot($('#ov' + n))),
   };
 
   function bgEl(b) {
@@ -88,8 +88,18 @@
   }
   function mainSrc(m, s) {
     const lt = m.layout === 'lt';
-    if (m.type === 'lyrics') return APP.overlay(lt ? 'LT - Hymn Lyrics' : 'FS - Hymn Lyrics', { ld: s.settings.ld || '127.0.0.1:4000' });
-    if (m.type === 'bible') return APP.overlay(lt ? 'LT - Bible Verse' : 'FS - Bible Verse', { ref: m.ref || '-', text: m.text || '', version: m.version || '-' });
+    // lyrics: the app's own song (feed=app) or LyricDisplay
+    const feed = s.settings.lyrics === 'ld' ? { ld: s.settings.ld || '127.0.0.1:4000' } : { feed: 'app' };
+    const verse = { ref: m.ref || '-', text: m.text || '', version: m.version || '-' };
+    // the operator's own design (design.html), when it is turned on for this kind and size
+    if ((m.type === 'lyrics' || m.type === 'bible') && DESIGNS.get(s, m.type + '-' + (lt ? 'lt' : 'fs')).on)
+      return 'design.html?' + new URLSearchParams(Object.assign({ kind: m.type, layout: lt ? 'lt' : 'fs' }, m.type === 'lyrics' ? feed : verse));
+    // the church's graphics; their footer words can be changed in Settings ("-" hides one)
+    const F = s.settings.foot || {}, foot = {};
+    if (F.left) foot.left = F.left;
+    if (F.right) foot.right = F.right;
+    if (m.type === 'lyrics') return APP.overlay(lt ? 'LT - Hymn Lyrics' : 'FS - Hymn Lyrics', Object.assign(feed, foot));
+    if (m.type === 'bible') return APP.overlay(lt ? 'LT - Bible Verse' : 'FS - Bible Verse', Object.assign(verse, F.left ? { event: F.left } : {}));
     if (m.type === 'announce') return APP.overlay('FS - Announcement', m.fields || {});
     return 'about:blank';
   }
@@ -111,25 +121,39 @@
   let lastFx = null;
   function draw() {
     const s = APP.state, P = s.program;
-    const b = P.bg || { kind: 'black' };
+    const b = (VIEW === 'preview' && s.preview.bg) || P.bg || { kind: 'black' };   // Preview: a background waiting to go out
     L.bg.set([b.kind, b.src, b.name, b.loop, b.sound].join('|'), () => bgEl(b));
-    L.loop.set(P.loop === 'spin' ? 'spin' : null, () => frame(APP.overlay('LOGO - Spin Loop')));
 
     let m = VIEW === 'preview' ? s.preview.main : P.main;
     const follow = !!(m && m.type === 'bible' && m.follow);
     bibleWatch(follow);
     if (follow) m = verse ? Object.assign({}, m, { ref: verse.ref, text: verse.text, version: verse.version }) : null;
     // a slide: just its picture (key: deck + slide, so the next slide fades in over this one)
-    const key = !m ? null : m.type === 'slide' ? 'slide|' + m.deck + '|' + m.file : JSON.stringify(m) + '|' + s.settings.ld + '|' + s.settings.ownBg;
+    const key = !m ? null : m.type === 'slide' ? 'slide|' + m.deck + '|' + m.file : JSON.stringify(m) + '|' + s.settings.lyrics + '|' + s.settings.ld + '|' + s.settings.ownBg + '|' + JSON.stringify(s.settings.foot || {}) + '|' + (m.type === 'lyrics' || m.type === 'bible' ? DESIGNS.get(s, m.type + '-' + (m.layout === 'lt' ? 'lt' : 'fs')).on : '');
     L.main.set(key, () => {
       if (m.type !== 'slide') return frame(mainSrc(m, s));
       const i = document.createElement('img'); i.className = 'slide'; i.src = '/__slide/' + encodeURIComponent(m.deck) + '/' + encodeURIComponent(m.file); return i;
     });
     $('#main').classList.toggle('hidden', VIEW === 'program' && P.words === false);
 
-    if (VIEW !== 'program') { L.lt.set(null); L.ticker.set(null); return; }
-    L.lt.set(P.lt ? JSON.stringify(P.lt) : null, () => frame(APP.overlay(LT[P.lt.kind] || 'LT - Custom', P.lt.fields || {})));
-    L.ticker.set(P.ticker ? JSON.stringify(P.ticker) : null, () => frame(APP.overlay('LT - Ticker', { label: P.ticker.label || '-', items: P.ticker.items || '', speed: P.ticker.speed || 'normal' })));
+    // overlays 1-4 (Preview shows what waits there, else what is out)
+    for (let i = 0; i < 4; i++) {
+      const o = (VIEW === 'preview' && s.preview.ov[i]) || P.ov[i];
+      L.ov[i].set(o ? JSON.stringify(o) : null, () => ovEl(o));
+    }
+  }
+  // one overlay: a lower third, the ticker, the logo bug (the church's, or the operator's picture), the spinning logo
+  function ovEl(o) {
+    if (o.kind === 'lt') return frame(APP.overlay(LT[o.lt.kind] || 'LT - Custom', o.lt.fields || {}));
+    if (o.kind === 'ticker') return frame(APP.overlay('LT - Ticker', { label: o.label || '-', items: o.items || '', speed: o.speed || 'normal' }));
+    if (o.kind === 'spin') return frame(APP.overlay('LOGO - Spin Loop'));
+    if (o.kind === 'bug' && o.src) {
+      const i = document.createElement('img'), m = '48px', pos = o.pos || 'tr';
+      i.className = 'bug'; i.src = o.src;
+      Object.assign(i.style, { width: 1920 * (o.size || 12) / 100 + 'px', opacity: (o.alpha || 100) / 100, top: pos[0] === 't' ? m : 'auto', bottom: pos[0] === 'b' ? m : 'auto', left: pos[1] === 'l' ? m : 'auto', right: pos[1] === 'r' ? m : 'auto' });
+      return i;
+    }
+    return frame(APP.overlay('LOGO - Bug'));
   }
 
   // one-off animations: only on the hall screen, only when just asked for (not when the page is reopened)

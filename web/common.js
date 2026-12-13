@@ -9,19 +9,30 @@
                     | { type: 'bible', layout, follow: true } | { type: 'bible', layout, ref, text, version }
                     | { type: 'announce', fields: { kicker, headline, body, date, place } }
        words   false = main content hidden (Space), the background stays
-       lt      null | { kind: 'speaker' | 'program' | 'custom' | 'upnext', fields }
-       ticker  null | { label, items, speed }
-       loop    null | 'spin' (logo spin loop over the background)
+       ov      [4 overlays] null | { kind: 'lt', lt: { kind: 'speaker' | 'program' | 'custom' | 'upnext', fields } }
+                    | { kind: 'ticker', label, items, speed } | { kind: 'bug', src, pos, size, alpha } | { kind: 'spin' }
      preview:  { main }  set up here, then Take
      fx:       { kind: 'stinger' | 'logo' | 'camp', id }  one-off animation; id = when it was asked for (ms)
-     settings: { ld: LyricDisplay address, bs: BibleShow Output folder, stinger: wipe on background change, ownBg: graphics keep their own background }
+     live:     null | { song, items, index, credit, on }  the app's own song on the screen (lyrics.js items; index = the slide)
+     setlist:  [song names]  this service's songs, in order
+     bibleList: [{ref, text, version, at}]  this service's scriptures, in order (the Bible tab's set list)
+     rundown:  [{id, label, head?, cue: {main, bg, ov}}]  the program rundown (Rundown section)
+     program / preview: { main, bg (preview: a background waiting to go out), ov: [4 overlays: {kind: lt | ticker | bug | spin, ...}],
+                          ovLast (program: what each overlay showed last, for its number button) }
+     settings: { lyrics: 'app' (own songs) | 'ld' (follow LyricDisplay), bible: 'app' (built-in KJV) | 'bs' (follow BibleShow),
+                 two: two short lines per slide, ld: LyricDisplay address, bs: BibleShow Output folder,
+                 stinger: wipe on background change, ownBg: graphics keep their own background }
    } */
 (function () {
   const DEF = {
-    program: { bg: { kind: 'black' }, main: null, words: true, lt: null, ticker: null, loop: null },
-    preview: { main: null },
+    program: { bg: { kind: 'black' }, main: null, words: true, ov: [null, null, null, null], ovLast: [null, null, null, null] },
+    preview: { main: null, bg: null, ov: [null, null, null, null] },
     fx: null,
-    settings: { ld: '127.0.0.1:4000', bs: '', stinger: true, ownBg: false },
+    live: null,
+    setlist: [],
+    bibleList: [],
+    rundown: [],
+    settings: { lyrics: 'app', bible: 'app', two: true, ld: '127.0.0.1:4000', bs: '', stinger: true, ownBg: false, foot: {}, designs: {}, bug: { src: '', pos: 'tr', size: 12, alpha: 100 } },
   };
   const clone = o => JSON.parse(JSON.stringify(o));
   const fill = (s, d) => { for (const k of Object.keys(d)) { if (s[k] === undefined) s[k] = clone(d[k]); else if (d[k] && typeof d[k] === 'object' && !Array.isArray(d[k]) && s[k] && typeof s[k] === 'object') fill(s[k], d[k]); } return s; };

@@ -8,6 +8,7 @@
 mod server;
 mod share;
 mod slides;
+mod songs;
 
 use std::sync::Arc;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -27,9 +28,11 @@ fn main() {
             let _ = std::fs::create_dir_all(&media);
             let pres = media.parent().map(|d| d.join("Presentations")).unwrap_or_default();
             let _ = std::fs::create_dir_all(&pres);
+            let songs = media.parent().map(|d| d.join("Songs")).unwrap_or_default();
+            let _ = std::fs::create_dir_all(&songs);
             // Share (off until the operator turns it on): the read-only words feed for the livestream app, see share.rs
             { let (c, p) = (conf.clone(), port); std::thread::spawn(move || share::run(c, p)); }
-            let ctx = Arc::new(server::Ctx { web: res.join("web"), brand: res.join("brand"), conf, media, pres, port, app: app.handle().clone() });
+            let ctx = Arc::new(server::Ctx { web: res.join("web"), brand: res.join("brand"), conf, media, pres, songs, port, app: app.handle().clone() });
             server::start(ctx.clone())?;
             let base = format!("http://127.0.0.1:{}", port);
             WebviewWindowBuilder::new(app, "control", WebviewUrl::External(format!("{}/control.html", base).parse().unwrap()))

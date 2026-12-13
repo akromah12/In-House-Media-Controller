@@ -9,6 +9,7 @@
 //   /__media                           the operator's pictures and videos (Documents/<app>/Hall Media); /__file/NAME serves one
 //   /__list?dir=backgrounds|overlays  the church's graphics by name
 //   /__share                              Share on / off, and what to type in the livestream app (share.rs)
+//   /__songs, /__song, /__lyrics/search   the app's own songs and online lyric search (songs.rs)
 //   /__pres, /__slide/DECK/FILE           presentations as slide pictures (slides.rs)
 //   /__bibleshow                       the verse BibleShow shows now (its Data output, Output\data1.xml)
 use serde_json::{json, Value};
@@ -27,6 +28,7 @@ pub struct Ctx {
     pub conf: PathBuf,
     pub media: PathBuf,
     pub pres: PathBuf,
+    pub songs: PathBuf,
     pub port: u16,
     pub app: tauri::AppHandle,
 }
@@ -152,6 +154,25 @@ fn route(req: &Req, r: &mut BufReader<TcpStream>, o: &mut Out, ctx: &Ctx) -> std
             names.sort();
             o.json(&json!({ "items": names }))
         }
+        // songs (songs.rs): the app's own lyrics library and online search
+        "/__songs" => { let v = crate::songs::list(&ctx.songs, &ctx.conf); o.json(&v) }
+        "/__libs" => { let v = crate::songs::libs_info(&ctx.conf); o.json(&v) }
+        "/__libs/add" if post => { let v = crate::songs::lib_add(&ctx.conf); o.json(&v) }
+        "/__libs/remove" if post => { let v = crate::songs::lib_remove(&ctx.conf, &req.q("path")); o.json(&v) }
+        "/__song" if post => {
+            let v = match body_json(r, req, 4 << 20) { Some(v) => v, None => return o.status(400) };
+            let res = crate::songs::save(&ctx.songs, &ctx.conf, v["name"].as_str().unwrap_or(""), v["old"].as_str().unwrap_or(""), v["text"].as_str().unwrap_or(""));
+            o.json(&res)
+        }
+        "/__song" => match crate::songs::read(&ctx.songs, &ctx.conf, &req.q("name")) {
+            Some(t) => o.send(200, "text/plain; charset=utf-8", &[("Cache-Control", "no-store".into())], t.as_bytes()),
+            None => o.status(404),
+        },
+        "/__song/delete" if post => { let v = crate::songs::delete(&ctx.songs, &ctx.conf, &req.q("name")); o.json(&v) }
+        "/__songs/import" if post => { let v = crate::songs::import(&ctx.songs); o.json(&v) }
+        "/__songs/open" if post => { open_folder(&ctx.songs); o.json(&json!({ "ok": true })) }
+        "/__lyrics/search" => { let v = crate::songs::search(&req.q("q")); o.json(&v) }
+        "/__lyrics/get" => { let v = crate::songs::fetch(&req.q("artist"), &req.q("title")); o.json(&v) }
         // presentations (slides.rs): list, import (asks for a file or a folder of pictures), delete, open the folder
         "/__pres" => { let v = crate::slides::list(&ctx.pres); o.json(&v) }
         "/__pres/import" if post => { let v = crate::slides::import(&ctx.pres, &ctx.conf, req.q("kind") == "folder"); o.json(&v) }

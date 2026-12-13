@@ -1,7 +1,8 @@
 // Share: a read-only "words feed" for the livestream app on another computer (vMix / OBS), off until the operator
-// clicks Share. It listens on the app's port + 1 on the local network and answers only two questions:
-//   GET /__words            what is shared: {"app","bible":true,"ld":LyricDisplay port}
-//   GET /__words/bibleshow  the verse BibleShow shows now (its Data output, the newest Output\data1-4.xml)
+// clicks Share. It listens on the app's port + 1 on the local network and answers only these questions:
+//   GET /__words            what is shared: {"app","lyrics":"app"|"ld","bible":"app"|"bs","ld":LyricDisplay port}
+//   GET /__words/lyrics     the app's own song on the screen: {song, items, index, credit, on} (hymn-feed.js feed=http://...)
+//   GET /__words/bibleshow  the verse on the hall screen: the built-in Bible's, or BibleShow's (its Data output), as BibleShow's XML
 // Nothing can be changed through it, and nothing else of the app is reachable. LyricDisplay needs no feed: it already
 // answers other computers itself (its own port, normally 4000), so the livestream app reads it straight from there.
 use serde_json::{json, Value};
@@ -22,6 +23,17 @@ fn settings(conf: &Path) -> Value {
     fs::read_to_string(conf.join("state.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok())
         .map(|v| v["settings"].clone()).unwrap_or(Value::Null)
 }
+/// the whole state (state.json)
+fn state(conf: &Path) -> Value {
+    fs::read_to_string(conf.join("state.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null)
+}
+/// when the state last changed, as a Windows file time (BibleShow's TimeCode: 100 ns steps since 1601)
+fn changed(conf: &Path) -> u64 {
+    let t = fs::metadata(conf.join("state.json")).and_then(|m| m.modified()).unwrap_or(std::time::SystemTime::now());
+    let ms = t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    (ms + 11_644_473_600_000) * 10_000
+}
+fn xml(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;") }
 fn ld_port(conf: &Path) -> u16 {
     settings(conf)["ld"].as_str().and_then(|s| s.rsplit(':').next()).and_then(|p| p.trim().parse().ok()).unwrap_or(4000)
 }
@@ -87,14 +99,36 @@ fn answer(s: TcpStream, conf: &Path) -> std::io::Result<()> {
     let (status, ctype, body): (&str, &str, Vec<u8>) = if method != "GET" {
         ("405 Method Not Allowed", "text/plain", b"read only".to_vec())
     } else if path == "/__words" {
-        ("200 OK", "application/json", json!({ "app": "In House Media Controller", "bible": true, "ld": ld_port(conf) }).to_string().into_bytes())
+        let st = settings(conf);
+        let (ly, bi) = (st["lyrics"].as_str().unwrap_or("app").to_string(), st["bible"].as_str().unwrap_or("app").to_string());
+        ("200 OK", "application/json", json!({ "app": "In House Media Controller", "lyrics": ly, "bible": bi, "ld": ld_port(conf) }).to_string().into_bytes())
+    } else if path == "/__words/lyrics" {
+        // the app's own song: {song, items, index, credit, on}; on = the lyrics are up on the hall screen with the words on
+        let s = state(conf);
+        let own = s["settings"]["lyrics"].as_str() != Some("ld");
+        let pg = &s["program"];
+        let on = own && pg["main"]["type"].as_str() == Some("lyrics") && pg["words"].as_bool() != Some(false);
+        let mut l = if own && s["live"].is_object() { s["live"].clone() } else { json!({ "song": null, "items": [] }) };
+        l["on"] = json!(on);
+        ("200 OK", "application/json", l.to_string().into_bytes())
     } else if path == "/__words/bibleshow" {
+        let s = state(conf);
+        if s["settings"]["bible"].as_str() != Some("bs") {
+            // the built-in Bible: the verse on the hall screen, written like BibleShow's Data output so the livestream reads it alike
+            let m = &s["program"]["main"];
+            if m["type"].as_str() == Some("bible") && !m["follow"].as_bool().unwrap_or(false) && m["text"].as_str().map(|t| !t.trim().is_empty()).unwrap_or(false) {
+                let x = format!("<?xml version=\"1.0\" encoding=\"utf-8\"?><BibleShow><TimeCode>{}</TimeCode><Reference>{}</Reference><Scripture>{}</Scripture><BibleVersion>{}</BibleVersion></BibleShow>",
+                    changed(conf), xml(m["ref"].as_str().unwrap_or("")), xml(m["text"].as_str().unwrap_or("")), xml(m["version"].as_str().unwrap_or("")));
+                ("200 OK", "text/xml; charset=utf-8", x.into_bytes())
+            } else { ("404 Not Found", "text/plain", b"no verse".to_vec()) }
+        } else {
         let dir = bs_dir(conf);
         let newest = (1..=4).map(|n| dir.join(format!("data{}.xml", n)))
             .filter_map(|f| fs::metadata(&f).and_then(|m| m.modified()).ok().map(|t| (t, f))).max_by_key(|x| x.0);
         match newest.and_then(|(_, f)| fs::read_to_string(f).ok()) {
             Some(x) => ("200 OK", "text/xml; charset=utf-8", x.trim_start_matches('\u{feff}').as_bytes().to_vec()),
             None => ("404 Not Found", "text/plain", b"no verse".to_vec()),
+        }
         }
     } else {
         ("404 Not Found", "text/plain", b"not shared".to_vec())

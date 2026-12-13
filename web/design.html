@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Design</title>
+<!-- The operator's own design for lyrics or a Bible verse (design.js): their background (cropped, moved, zoomed), full
+     screen or a lower third, and every text where they put it. ?kind=lyrics|bible &layout=fs|lt; lyrics: &feed=app or
+     &ld=HOST:PORT (hymn-feed.js); Bible: &ref= &text= &version=. &edit=1: the editor in the Control window (drag the
+     texts, drag a corner to size them). -->
+<style>
+  @font-face { font-family: "Montserrat"; src: url("gfx/fonts/Montserrat.ttf") format("truetype"); font-weight: 100 900; }
+  @font-face { font-family: "Crimson"; src: url("gfx/fonts/CrimsonText-Regular.ttf"); font-weight: 400; }
+  @font-face { font-family: "Crimson"; src: url("gfx/fonts/CrimsonText-Italic.ttf"); font-weight: 400; font-style: italic; }
+  @font-face { font-family: "Crimson"; src: url("gfx/fonts/CrimsonText-SemiBold.ttf"); font-weight: 600 700; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  body.edit { background: repeating-conic-gradient(#20262e 0 25%, #181d24 0 50%) 0 0 / 40px 40px; }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; overflow: hidden; }
+  #box { position: absolute; left: 0; width: 1920px; overflow: hidden; transition: opacity .5s ease; }
+  #box.off { opacity: 0; }
+  #pic { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #tint { position: absolute; inset: 0; }
+  .el { position: absolute; box-sizing: border-box; white-space: pre-line; line-height: 1.22; overflow: hidden; display: flex; flex-direction: column; justify-content: center; transition: opacity .35s ease; }
+  .el.gone { opacity: 0; }
+  .el.shadow { text-shadow: 0 3px 10px rgba(0,0,0,.75), 0 1px 2px rgba(0,0,0,.9); }
+  body.edit .el { outline: 2px dashed rgba(255,255,255,.35); cursor: move; overflow: visible; }
+  body.edit .el.sel { outline: 3px solid #ffc23d; }
+  body.edit .el.hide { opacity: .25; }
+  .el i.h { display: none; position: absolute; right: -14px; bottom: -14px; width: 26px; height: 26px; background: #ffc23d; border-radius: 4px; cursor: nwse-resize; }
+  body.edit .el i.h { display: block; }
+  .el em.tag { display: none; position: absolute; left: 0; top: -34px; font: 600 22px "Segoe UI", sans-serif; font-style: normal; color: #ffc23d; text-shadow: none; white-space: nowrap; }
+  body.edit .el.sel em.tag { display: block; }
+</style>
+</head>
+<body>
+<div id="stage"><div id="box"><div id="pic"></div><div id="tint"></div></div></div>
+<script src="common.js"></script>
+<script src="designs.js"></script>
+<script src="design.js"></script>
+</body>
+</html>

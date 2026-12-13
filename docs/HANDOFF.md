@@ -29,12 +29,19 @@ Tested in a browser on the vMix PC with a test server (the pages only; the Rust 
 7.0.4 (lyrics, credit, "Song" label), BibleShow Data output (verse, next verse), lower thirds, ticker, Up Next,
 backgrounds with the wipe, moving background, words off / clear, camp reveal, spin loop, both brands.
 
+## Done in 0.2.0
+Own song library (with library folders and LyricDisplay's folders), built-in KJV with search and a Bible set list,
+own designs (full screen / lower third), overlays 1-4, Preview / Out / Hide everywhere, logo bug, program rundown, auto
+play, footer words, Bootstrap look with light / dark. Lyrics from / Bible from choose the app or LyricDisplay / BibleShow;
+Share passes on either. Livestream 1.0.16 (PRs) has the matching Lyrics from / Bible from.
+
 ## Still to do (next steps of the brief)
 1. Try the built app on the real hall screen: HDMI and a wireless display, unplug / replug, Mac full screen.
 2. Try Presentations on a Mac (Keynote export, PDFKit) and the file picker in the built app.
 3. The operator's own stingers (WebM with alpha) as well as the built-in wipe; announcement list (several, with pictures).
 4. Credit on the HTML hymn graphics (the vMix titles have it since livestream 1.0.15).
 5. Keep idle loops light (the spin loop and MOTION pages animate all the time).
+6. Stage screen and more outputs (0.3), NDI output (0.4).
 
 ## Testing without building
 `bash scripts/use-brand.sh anz`, then a small server that serves `web/`, `brand/gfx` at `/gfx/`, `brand/brand.json`, and

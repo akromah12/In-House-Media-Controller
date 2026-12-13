@@ -38,15 +38,16 @@ fn encode_b64(data: &[u8]) -> String {
 }
 
 /// asks the operator for a presentation file (folder = true: a folder of pictures); None = cancelled
-fn pick(folder: bool) -> Option<PathBuf> {
+pub fn pick(folder: bool, prompt: &str) -> Option<PathBuf> {
+    let prompt = prompt.replace(['"', '\''], "");
     let out = if cfg!(target_os = "macos") {
-        let s = if folder { "POSIX path of (choose folder with prompt \"Choose the folder with the slide pictures\")" }
-                else { "POSIX path of (choose file with prompt \"Choose a presentation (Keynote, PowerPoint or PDF)\")" };
-        Command::new("osascript").args(["-e", s]).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        let s: String = if folder { format!("POSIX path of (choose folder with prompt \"{}\")", prompt) }
+                else { format!("POSIX path of (choose file with prompt \"{}\")", prompt) };
+        Command::new("osascript").args(["-e", s.as_str()]).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
     } else if folder {
-        powershell("Add-Type -AssemblyName System.Windows.Forms; $o = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }; \
-            $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Choose the folder with the slide pictures'; \
-            if ($d.ShowDialog($o) -eq 'OK') { [Console]::Out.Write($d.SelectedPath) }")
+        powershell(&format!("Add-Type -AssemblyName System.Windows.Forms; $o = New-Object System.Windows.Forms.Form -Property @{{ TopMost = $true; ShowInTaskbar = $false }}; \
+            $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '{}'; \
+            if ($d.ShowDialog($o) -eq 'OK') {{ [Console]::Out.Write($d.SelectedPath) }}", prompt))
     } else {
         powershell("Add-Type -AssemblyName System.Windows.Forms; $o = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }; \
             $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = 'Choose a presentation'; \
@@ -56,7 +57,7 @@ fn pick(folder: bool) -> Option<PathBuf> {
     out.map(|s| s.trim_end_matches('/').to_string()).filter(|s| !s.is_empty()).map(PathBuf::from)
 }
 
-fn clean(s: &str) -> String {
+pub fn clean(s: &str) -> String {
     let c: String = s.chars().filter(|c| c.is_alphanumeric() || " -_()&',.".contains(*c)).collect();
     let c = c.trim().trim_matches('.').to_string();
     if c.is_empty() { "Presentation".into() } else { c }
@@ -95,7 +96,7 @@ pub fn delete(root: &Path, name: &str) -> Value {
 
 /// pick a file (or a folder of pictures), turn it into slide pictures; conf = where the converter scripts are written
 pub fn import(root: &Path, conf: &Path, folder: bool) -> Value {
-    let Some(src) = pick(folder) else { return json!({ "cancel": true }) };
+    let Some(src) = pick(folder, if folder { "Choose the folder with the slide pictures" } else { "Choose a presentation (Keynote, PowerPoint or PDF)" }) else { return json!({ "cancel": true }) };
     let base = clean(&src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default());
     let mut name = base.clone();
     let mut k = 2;
