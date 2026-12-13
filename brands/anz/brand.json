@@ -8,5 +8,6 @@
   "event": "ANZGAC Camp Meeting 2026",
   "theme": "Beyond Sight",
   "campReveal": true,
-  "stLogo": "anzgac-logo-white.png"
+  "stLogo": "anzgac-logo-white.png",
+  "colors": { "main": "#12924a", "hi": "#ffc23d", "dark": "#0c2418" }
 }
