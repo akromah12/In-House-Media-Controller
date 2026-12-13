@@ -1049,6 +1049,107 @@
     else if (e.key === 'Escape') { $('#rdPick').value = ''; rdPickHide(); $('#rdPick').blur(); }
   };
   $('#rdPickList').onmousedown = e => { e.preventDefault(); const d = e.target.closest('.rpi'); if (d) rdPickGo(+d.dataset.i); };
+  $('#rdNote').onclick = async () => { const label = await askText('Heading', 'Opening'); if (label) APP.change(t => { t.rundown.push({ id: Date.now(), label, head: true, cue: {} }); }); };
+  $('#rdClear').onclick = async () => { if (await ask('Clear the rundown?', 'Every cue is taken out.', 'Clear')) { rdAt = rdLive = -1; store.set('rdAt', -1); store.set('rdLive', -1); APP.change(t => { t.rundown = []; }); } };
+  let rdDrawn = '', rdDrag = null;
+  function rdBtns(it) {
+    const multi = scrAll().length > 1, to = (it.to || []).filter(id => scrIds().includes(id));
+    return '<button data-a="pv" class="rd-p" title="To Preview">P</button><button data-a="go" class="rd-go" title="Out now"><i class="bi bi-play-fill"></i></button><button data-a="hide" class="rd-h" title="Take it off the screen">H</button>'
+      + (multi ? `<button data-a="to" class="rd-to${to.length ? ' some' : ''}" title="Which screens: ${esc(to.length ? to.map(scrName).join(', ') : 'all screens')}"><i class="bi bi-display"></i> ${esc(to.length ? to.map(scrName).join(', ') : 'All')}</button>` : '');
+  }
+  // H: what this cue put out comes off (only on its own screens; the others stay as they are)
+  function rdHide(i) {
+    const it = APP.state.rundown[i]; if (!it || !it.cue) return;
+    const c = it.cue, to = (it.to || []).filter(id => scrIds().includes(id));
+    if (c.music && APP.state.music && APP.state.music.name === c.music.name) mFade();
+    return APP.change(s => {
+      if (c.main && s.program.main && s.program.main.type === c.main.type) s.program.main = null;
+      (c.ov || []).forEach((o, j) => { if (!o) return; const J = JSON.stringify(o), k = s.program.ov.findIndex(p => p && JSON.stringify(p) === J); if (k >= 0) s.program.ov[k] = null; else if (s.program.ov[j] && s.program.ov[j].kind === o.kind) s.program.ov[j] = null; });
+      if (c.bg && s.program.bg && (s.program.bg.src || s.program.bg.name) === (c.bg.src || c.bg.name)) { s.program.bg = { kind: 'black' }; s.vplay = null; }
+      if (to.length) s.__to = { to, all: scrIds() };
+    });
+  }
+  async function rdTo(i) {
+    const it = APP.state.rundown[i]; if (!it) return;
+    const cur = (it.to || []).filter(id => scrIds().includes(id));
+    const r = await Swal.fire({
+      title: 'Show this cue on', showCancelButton: true, confirmButtonText: 'OK',
+      html: `<div class="text-start"><label class="d-block mb-2"><input type="checkbox" id="toAll" ${cur.length ? '' : 'checked'}> <b>All screens</b></label>`
+        + scrAll().map(x => `<label class="d-block ms-3"><input type="checkbox" class="toOne" value="${esc(x.id)}" ${cur.includes(x.id) ? 'checked' : ''}> ${esc(x.label)}</label>`).join('') + '</div>',
+      didOpen: () => {
+        const all = document.getElementById('toAll'), ones = [...document.querySelectorAll('.toOne')];
+        all.onchange = () => { if (all.checked) ones.forEach(o => { o.checked = false; }); };
+        ones.forEach(o => o.onchange = () => { all.checked = !ones.some(x => x.checked); });
+      },
+      preConfirm: () => [...document.querySelectorAll('.toOne')].filter(o => o.checked).map(o => o.value),
+    });
+    if (!r.isConfirmed) return;
+    const to = r.value.length === scrAll().length ? [] : r.value;
+    APP.change(t => { if (t.rundown[i]) { if (to.length) t.rundown[i].to = to; else delete t.rundown[i].to; } if (rdAt === i) t.preview.to = to.length ? to : null; });
+  }
+  function drawRundown(s) {
+    const R = s.rundown || [], key = JSON.stringify(R.map(x => [x.id, x.label, x.to || 0, x.cue])) + rdAt + '|' + rdLive + '|' + JSON.stringify(scrAll());
+    if (key === rdDrawn) return; rdDrawn = key;
+    const box = $('#rdList'); box.innerHTML = R.length ? '' : '<div class="empty">No cues yet. Set something up in Preview, then <b>Add Preview as a cue</b>.</div>';
+    let n = 0;
+    R.forEach((it, i) => {
+      const d = document.createElement('div'); d.className = 'rd' + (it.head ? ' head' : '') + (i === rdAt ? ' pv' : '') + (i === rdLive ? ' pg' : ''); d.draggable = true;
+      d.innerHTML = `<span class="n">${it.head ? '' : ++n}</span><i class="ic bi bi-${it.head ? 'bookmark' : rdIcon(it.cue)}"></i><div class="nm"><b>${esc(it.label)}</b>${it.head ? '' : `<small>${esc(rdDesc(it.cue))}</small>`}</div>`
+        + `<div class="act">${it.head ? '' : rdBtns(it)}<button data-a="ed" title="Edit"><i class="bi bi-pencil"></i></button><button data-a="up" title="Up"><i class="bi bi-arrow-up"></i></button><button data-a="down" title="Down"><i class="bi bi-arrow-down"></i></button><button data-a="x" title="Take out"><i class="bi bi-x-lg"></i></button></div>`;
+      d.onclick = async e => {
+        const b = e.target.closest('button'), a = b && b.dataset.a;
+        if (!a) return rdCue(i);
+        if (a === 'pv') return rdCue(i);
+        if (a === 'go') { await rdCue(i); return rdGo(); }
+        if (a === 'hide') return rdHide(i);
+        if (a === 'to') return rdTo(i);
+        if (a === 'ed') return rdEdit(i);
+        APP.change(t => { const L = t.rundown, j = a === 'up' ? i - 1 : i + 1; if (a === 'x') L.splice(i, 1); else if (j >= 0 && j < L.length) [L[i], L[j]] = [L[j], L[i]]; });
+      };
+      d.querySelector('.nm b').ondblclick = async e => { e.stopPropagation(); const v = await askText('Rename', it.label); if (v) APP.change(t => { t.rundown[i].label = v; }); };
+      d.ondragstart = () => { rdDrag = i; d.classList.add('drag'); };
+      d.ondragend = () => d.classList.remove('drag');
+      d.ondragover = e => { e.preventDefault(); d.classList.add('over'); };
+      d.ondragleave = () => d.classList.remove('over');
+      d.ondrop = e => { e.preventDefault(); d.classList.remove('over'); const from = rdDrag; if (from == null || from === i) return; APP.change(t => { const [x] = t.rundown.splice(from, 1); t.rundown.splice(i, 0, x); }); };
+      box.appendChild(d);
+    });
+    const cur = s.rundown[rdAt];
+    $('#rdNow').textContent = cur ? 'In Preview: ' + cur.label : '';
+  }
+  APP.onState(drawRundown);
+
+  // ---------- overlays: where an item goes. Its own overlay; but when something else (another kind, e.g. the logo bug or
+  // the ticker) is on that overlay, the next free one, so Take never hides what is already up. The same kind (a lower
+  // third after a lower third) takes its place, so two never sit on top of each other.
+  function ovSlot(s, j, it) {
+    const o = s.program.ov[j];
+    if (!o || o.kind === it.kind) return j;
+    const same = s.program.ov.findIndex(p => p && p.kind === it.kind);     // one of its kind is up elsewhere: it takes that place
+    if (same >= 0) return same;
+    for (let k = 0; k < 8; k++) if (!s.program.ov[k] && !s.preview.ov[k]) return k;
+    return j;
+  }
+  // put an overlay item in Preview (out = false) or straight out
+  function ovPut(it, j, out) {
+    let moved = -1;
+    const p = APP.change(s => {
+      const k = ovSlot(s, j, it); if (k !== j) moved = k;
+      if (out) { s.program.ov[k] = clone(it); s.program.ovLast[k] = clone(it); s.preview.ov[k] = null; } else s.preview.ov[k] = clone(it);
+    });
+    if (moved >= 0) toast('Overlay ' + (j + 1) + ' is in use: this goes on overlay ' + (moved + 1), 'info');
+    return p;
+  }
+  // an item changed (Update): where the old one is up (Preview or the hall screen), the new one takes its place
+  function ovSwap(s, old, nu) {
+    const j = JSON.stringify(old);
+    ['program', 'preview'].forEach(w => s[w].ov.forEach((o, i) => { if (o && JSON.stringify(o) === j) { s[w].ov[i] = clone(nu); if (w === 'program') s.program.ovLast[i] = clone(nu); } }));
+  }
+  // a rundown cue for a lower third; at = its overlay (1-8), 0 = the Lower third section's overlay
+  const ltCue = (x, at) => {
+    const ov = Array(8).fill(null); ov[(at || ovCh('lt')) - 1] = ltObj(x);
+    return { label: ltLabel(x), cue: { ov, lt: clone(x), at: at || 0 } };
+  };
 
   // ---------- date and time picker: any button with data-when (its input: the selector, or the input next to it);
   // data-mode: date | time | time24 (13:30, for the countdown) | datetime (the default)
