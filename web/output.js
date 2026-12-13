@@ -165,6 +165,52 @@
   }
   setInterval(() => vsync(viewOf(APP.state)), 2000);
 
+  // ---------- cameras (Cameras page): one opened stream per camera, shared by every layout on this screen.
+  // Layouts: full (one camera), pip (the content, the camera in a corner), side (camera | content), two (2 cameras),
+  // quad (a 2 x 2 multiview). A network screen (Screens › Add a screen) cannot open this computer's cameras.
+  const camStream = APP.camStream;
+  const LAYBOX = {
+    full: [[0, 0, 1920, 1080]],
+    two: [[20, 275, 930, 523], [970, 275, 930, 523]],
+    quad: [[0, 0, 960, 540], [960, 0, 960, 540], [0, 540, 960, 540], [960, 540, 960, 540]],
+  };
+  function box(x, y, w, h) { const b = document.createElement('div'); Object.assign(b.style, { position: 'absolute', left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px', overflow: 'hidden' }); return b; }
+  function camBox(id, x, y, w, h, s, round) {
+    const b = box(x, y, w, h); b.style.background = '#000';
+    if (round) Object.assign(b.style, { borderRadius: '14px', boxShadow: '0 10px 40px rgba(0,0,0,.55)' });
+    const v = document.createElement('video'); v.muted = true; v.autoplay = true; v.playsInline = true;
+    Object.assign(v.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', objectFit: 'cover', transition: 'none' });
+    b.appendChild(v);
+    const c = (s.settings.cams || []).find(x => x.id === id);
+    camStream(c).then(st => { v.srcObject = st; v.play().catch(() => {}); }).catch(() => {});
+    return b;
+  }
+  // the content shown with a camera (pip / side): the slide, or the words / graphic, drawn at 1920 x 1080 and scaled
+  function withBox(w, s, x, y, bw, bh) {
+    const b = box(x, y, bw, bh);
+    if (!w) return b;
+    let n;
+    if (w.type === 'slide') { n = document.createElement('img'); n.src = '/__slide/' + encodeURIComponent(w.deck) + '/' + encodeURIComponent(w.file); n.className = 'slide'; }
+    else n = frame(mainSrc(w, s));
+    const k = bw / 1920;
+    Object.assign(n.style, { position: 'absolute', left: '0', top: '0', width: '1920px', height: '1080px', transform: `scale(${k})`, transformOrigin: '0 0', opacity: 1 });
+    b.appendChild(n);
+    return b;
+  }
+  function camEl(m, s) {
+    const d = document.createElement('div'), ids = m.cams || [], lay = m.layout || 'full';
+    if (lay === 'pip') {
+      d.appendChild(withBox(m.with, s, 0, 0, 1920, 1080));
+      const W = Math.round(1920 * (m.size || 30) / 100), H = Math.round(W * 9 / 16), g = 48, p = m.pos || 'br';
+      d.appendChild(camBox(ids[0], p[1] === 'l' ? g : 1920 - W - g, p[0] === 't' ? g : 1080 - H - g, W, H, s, true));
+    } else if (lay === 'side') {
+      const [a, b] = LAYBOX.two;
+      d.appendChild(camBox(ids[0], ...a, s, true));
+      const wb = withBox(m.with, s, ...b); Object.assign(wb.style, { borderRadius: '14px', boxShadow: '0 10px 40px rgba(0,0,0,.55)' }); d.appendChild(wb);
+    } else (LAYBOX[lay] || LAYBOX.full).forEach((r, i) => { if (ids[i]) d.appendChild(camBox(ids[i], ...r, s, lay === 'two')); });
+    return d;
+  }
+
   // ---------- draw the state
   let lastFx = null;
   function draw() {
@@ -178,8 +224,9 @@
     bibleWatch(follow);
     if (follow) m = verse ? Object.assign({}, m, { ref: verse.ref, text: verse.text, version: verse.version }) : null;
     // a slide: just its picture (key: deck + slide, so the next slide fades in over this one)
-    const key = !m ? null : m.type === 'slide' ? 'slide|' + m.deck + '|' + m.file : JSON.stringify(m) + '|' + s.settings.lyrics + '|' + s.settings.ld + '|' + s.settings.ownBg + '|' + JSON.stringify(s.settings.foot || {}) + '|' + (m.type === 'lyrics' || m.type === 'bible' ? DESIGNS.get(s, m.type + '-' + (m.layout === 'lt' ? 'lt' : 'fs')).on : '') + '|' + JSON.stringify(s.settings.church || {});
+    const key = !m ? null : m.type === 'slide' ? 'slide|' + m.deck + '|' + m.file : m.type === 'cam' ? 'cam|' + JSON.stringify(m) + JSON.stringify(s.settings.cams || []) : JSON.stringify(m) + '|' + s.settings.lyrics + '|' + s.settings.ld + '|' + s.settings.ownBg + '|' + JSON.stringify(s.settings.foot || {}) + '|' + (m.type === 'lyrics' || m.type === 'bible' ? DESIGNS.get(s, m.type + '-' + (m.layout === 'lt' ? 'lt' : 'fs')).on : '') + '|' + JSON.stringify(s.settings.church || {});
     L.main.set(key, () => {
+      if (m.type === 'cam') return camEl(m, s);
       if (m.type !== 'slide') return frame(mainSrc(m, s));
       const i = document.createElement('img'); i.className = 'slide'; i.src = '/__slide/' + encodeURIComponent(m.deck) + '/' + encodeURIComponent(m.file); return i;
     });

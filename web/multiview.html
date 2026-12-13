@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Multiview</title>
+<!-- Multiview (Cameras › Multiview › Open on another screen): every camera live, in its own window to drag onto any monitor.
+     Red = on the hall screen, green = in Preview. Double-click or F: full screen. -->
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0d10; color: #fff; font: 13px "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+  #bar { height: 30px; display: flex; align-items: center; gap: 12px; padding: 0 12px; background: #15181d; border-bottom: 1px solid #262a31; }
+  #bar b { font-size: 13px; }
+  #bar .sp { flex: 1; }
+  #clock { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 14px; }
+  #bar button { background: none; border: 1px solid #3a3f48; color: #ccd; border-radius: 6px; padding: 2px 10px; cursor: pointer; font: inherit; }
+  #grid { position: absolute; top: 31px; left: 0; right: 0; bottom: 0; display: grid; gap: 4px; padding: 4px; }
+  .t { position: relative; background: #000; border: 3px solid #262a31; border-radius: 6px; overflow: hidden; min-height: 0; }
+  .t video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .t.on { border-color: #e11d2e; }
+  .t.pv { border-color: #22c55e; }
+  .cap { position: absolute; left: 0; bottom: 0; padding: 3px 10px; background: rgba(0,0,0,.7); font-weight: 600; font-size: 15px; border-top-right-radius: 6px; }
+  .cap i { font-style: normal; background: rgba(255,255,255,.2); border-radius: 4px; padding: 0 6px; margin-right: 6px; }
+  .tal { position: absolute; top: 6px; left: 6px; font-weight: 800; font-size: 12px; letter-spacing: .06em; padding: 1px 8px; border-radius: 4px; }
+  .t.on .tal { background: #e11d2e; }
+  .t.pv .tal { background: #22c55e; }
+  .tal:empty { display: none; }
+  .off::after { content: 'Camera not found'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff7; }
+  #none[hidden] { display: none; }
+  #none { position: absolute; inset: 31px 0 0; display: flex; align-items: center; justify-content: center; color: #fff8; font-size: 16px; }
+</style>
+</head>
+<body>
+<div id="bar"><b>Multiview</b><span class="sp"></span><span id="clock"></span><button id="fs" title="Full screen (F)">Full screen</button></div>
+<div id="grid"></div>
+<div id="none" hidden>No cameras yet: add them on the Cameras page.</div>
+<script src="common.js"></script>
+<script>
+(async function () {
+  const $ = s => document.querySelector(s);
+  await APP.ready;
+  let key = '';
+  function cols(n) { return n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4; }
+  function draw(s) {
+    const C = s.settings.cams || [], k = C.map(c => c.id + c.dev + c.name).join('|');
+    $('#none').hidden = !!C.length;
+    if (k !== key) {
+      key = k;
+      const n = cols(C.length), rows = Math.max(1, Math.ceil(C.length / n));
+      $('#grid').style.gridTemplateColumns = `repeat(${n}, 1fr)`; $('#grid').style.gridTemplateRows = `repeat(${rows}, 1fr)`;
+      $('#grid').innerHTML = C.map((c, i) => `<div class="t" data-id="${c.id}"><video muted autoplay playsinline></video><span class="tal"></span><div class="cap"><i>${i + 1}</i>${APP.esc(c.name)}</div></div>`).join('');
+      document.querySelectorAll('.t').forEach(t => {
+        const v = t.querySelector('video'), c = C.find(x => x.id === t.dataset.id);
+        APP.camStream(c).then(st => { v.srcObject = st; v.play().catch(() => {}); }).catch(() => t.classList.add('off'));
+      });
+    }
+    const P = s.program.main, V = s.preview.main, has = (m, id) => !!(m && m.type === 'cam' && (m.cams || []).includes(id));
+    document.querySelectorAll('.t').forEach(t => {
+      const on = has(P, t.dataset.id), pv = !on && has(V, t.dataset.id);
+      t.classList.toggle('on', on); t.classList.toggle('pv', pv);
+      t.querySelector('.tal').textContent = on ? 'LIVE' : pv ? 'PREVIEW' : '';
+    });
+  }
+  setInterval(() => document.querySelectorAll('.t.off').forEach(t => { const c = (APP.state.settings.cams || []).find(x => x.id === t.dataset.id), v = t.querySelector('video'); APP.camStream(c).then(st => { t.classList.remove('off'); v.srcObject = st; v.play().catch(() => {}); }).catch(() => {}); }), 4000);
+  APP.onState(draw);
+  const fs = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+  $('#fs').onclick = fs;
+  addEventListener('dblclick', fs);
+  addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') fs(); });
+  const tick = () => { $('#clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }); };
+  setInterval(tick, 1000); tick();
+})();
+</script>
+</body>
+</html>

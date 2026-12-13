@@ -6,6 +6,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod server;
+mod ptz;
 mod share;
 mod slides;
 mod songs;
@@ -39,9 +40,9 @@ fn main() {
             server::start(ctx.clone())?;
             let base = format!("http://127.0.0.1:{}", port);
             WebviewWindowBuilder::new(app, "control", WebviewUrl::External(format!("{}/control.html", base).parse().unwrap()))
-                .title(name.clone()).inner_size(1440.0, 900.0).min_inner_size(1100.0, 700.0).build()?;
+                .title(name.clone()).inner_size(1440.0, 900.0).min_inner_size(1100.0, 700.0).additional_browser_args(server::WV_ARGS).build()?;
             WebviewWindowBuilder::new(app, "output", WebviewUrl::External(format!("{}/output.html", base).parse().unwrap()))
-                .title(format!("{} - Output", name)).inner_size(960.0, 540.0).decorations(false).visible(false).build()?;
+                .title(format!("{} - Output", name)).inner_size(960.0, 540.0).decorations(false).visible(false).additional_browser_args(server::WV_ARGS).build()?;
             // puts the Output on its display, and again whenever a display is plugged in or taken away
             std::thread::spawn(move || server::watch_displays(ctx));
             Ok(())

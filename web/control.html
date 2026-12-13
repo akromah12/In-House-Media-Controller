@@ -19,6 +19,11 @@
   <button data-tab="lyrics" title="Lyrics (L)"><i class="bi bi-music-note-beamed"></i><span>Lyrics</span></button>
   <button data-tab="bible" title="Bible (B)"><i class="bi bi-book"></i><span>Bible</span></button>
   <button data-tab="pres" title="Presentations (P)"><i class="bi bi-easel2"></i><span>Slides</span></button>
+  <div class="side-grp" id="camGrp">
+    <button data-tab="cams" title="Cameras and layouts (V)"><i class="bi bi-camera-video"></i><span>Cameras</span><b class="fold" title="Show / hide Multiview and PTZ"><i class="bi bi-chevron-down"></i></b></button>
+    <button data-tab="mview" class="sub" title="Every camera at once; opens on another screen too"><i class="bi bi-grid"></i><span>Multiview</span></button>
+    <button data-tab="ptz" class="sub" title="Move and zoom PTZ cameras"><i class="bi bi-joystick"></i><span>PTZ</span></button>
+  </div>
   <button data-tab="announce" title="Announcement"><i class="bi bi-megaphone"></i><span>Announce</span></button>
   <button data-tab="graphics" title="Welcome, Offering, Countdown, After service and the church's other full-screen graphics"><i class="bi bi-window-fullscreen"></i><span>Graphics</span></button>
   <button data-tab="lt" title="Lower third (N)"><i class="bi bi-person-badge"></i><span>Lower third</span></button>
@@ -175,6 +180,34 @@
         <label class="d-block mt-2">Text <textarea id="biText" rows="3" class="form-control form-control-sm" placeholder="For God so loved the world..."></textarea></label>
         <button class="btn btn-sm btn-outline-secondary mt-2" id="biTyped">Verse to Preview</button>
       </details>
+    </div>
+
+    <div class="tab" id="t-cams">
+      <div class="pob" data-sec="cams"></div>
+      <div class="d-flex align-items-center gap-2 mb-2"><h6 class="m-0">Layout</h6><span class="hint m-0">Picking a layout puts it in Preview; <b>Out</b> (or Take) sends it to the hall screen.</span></div>
+      <div id="camLays" class="d-flex flex-wrap gap-2"></div>
+      <div id="camSlots" class="d-flex flex-wrap gap-2 mt-2"></div>
+      <div id="camWithBox" class="flex-wrap gap-2 mt-2 align-items-center">
+        <label class="input-group input-group-sm w-auto"><span class="input-group-text">With</span><select id="camWith" class="form-select form-select-sm"><option value="program">what is on the hall screen now</option><option value="preview">what is in Preview</option><option value="none">the background only</option></select></label>
+        <span id="camPipBox" class="gap-2"><label class="input-group input-group-sm w-auto"><span class="input-group-text">Corner</span><select id="camPos" class="form-select form-select-sm"><option value="br">Bottom right</option><option value="bl">Bottom left</option><option value="tr">Top right</option><option value="tl">Top left</option></select></label>
+        <label class="input-group input-group-sm w-auto"><span class="input-group-text">Size</span><select id="camSize" class="form-select form-select-sm"><option value="22">Small</option><option value="30">Medium</option><option value="40">Large</option></select></label></span>
+      </div>
+      <p class="hint mt-2">Picture in picture and Camera + slides / words show the camera with the slide, song or verse that is up. <b>V</b> puts the layout in Preview.</p>
+      <div class="d-flex align-items-center gap-2 mt-3 mb-2"><h6 class="m-0">Your cameras</h6><button id="camAdd" class="btn btn-sm btn-outline-primary ms-auto"><i class="bi bi-plus-lg"></i> Add a camera</button></div>
+      <div id="camList"></div>
+    </div>
+
+    <div class="tab" id="t-mview">
+      <div class="d-flex align-items-center gap-2 mb-2"><h6 class="m-0">Multiview</h6><span class="hint m-0">Every camera live. Click one to pick it (layouts, PTZ); double-click sends it out full screen.</span>
+        <button id="mvPop" class="btn btn-sm btn-outline-primary ms-auto" title="A window with every camera, to drag onto another monitor"><i class="bi bi-box-arrow-up-right"></i> Open on another screen</button></div>
+      <div id="camMulti" class="cammulti"></div>
+    </div>
+
+    <div class="tab" id="t-ptz">
+      <div class="d-flex align-items-center gap-2 mb-2"><h6 class="m-0">PTZ</h6><span class="hint m-0">Pick a camera, hold an arrow or zoom; a number recalls a position (Save, then a number, keeps one).</span></div>
+      <div id="ptzCams" class="d-flex flex-wrap gap-2 mb-3"></div>
+      <div class="row g-3"><div class="col-auto"><h6>Move <small id="ptzName" class="text-body-secondary"></small></h6><div id="ptzBox"></div></div>
+        <div class="col"><div class="ptzlive"><video muted autoplay playsinline></video></div></div></div>
     </div>
 
     <div class="tab" id="t-pres">
