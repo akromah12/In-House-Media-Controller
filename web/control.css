@@ -251,3 +251,26 @@ details summary { cursor: pointer; }
 .chlogo select { flex: 1; min-width: 0; }
 .chlogo .btn { white-space: nowrap; }
 .chlg { width: 40px; height: 40px; object-fit: contain; border-radius: 8px; background: #20262e; padding: 4px; flex: none; }
+
+/* ---------- lower thirds: photo, saved list; date / time picker; rundown Add */
+.ltphoto { display: flex; gap: 10px; align-items: flex-end; margin-top: 8px; }
+.ltphoto .btn { white-space: nowrap; }
+.ltph { width: 54px; height: 54px; border-radius: 50%; object-fit: cover; background: var(--bs-secondary-bg); border: 1px solid var(--ih-line); flex: none; }
+#ltList { max-height: 340px; }
+.ltit { gap: 6px; }
+.ltit .btn { padding: 2px 8px; font-size: 12px; flex: none; }
+.ltit .btn-danger { color: #fff; }
+.ltth { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; flex: none; }
+.ltic { width: 30px; text-align: center; font-size: 17px; color: var(--ih-accent); flex: none; }
+.when { text-align: left; }
+.when-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.when input { font-size: 18px; }
+.rdkinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rdkinds .btn { text-align: left; padding: 10px 12px; }
+.rdkinds .btn i { color: var(--ih-accent); margin-right: 6px; }
+.rform label { display: block; text-align: left; }
+.rform .grid2 { margin-top: 6px; }
+.rd .act [data-a="ed"] { color: var(--bs-secondary-color); }
+/* dialogs in the church's colour */
+.swal2-popup .swal2-confirm { background: var(--ih-accent) !important; color: var(--ih-on, #fff) !important; }
+.swal2-popup .swal2-confirm:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ih-accent) 35%, transparent) !important; }
