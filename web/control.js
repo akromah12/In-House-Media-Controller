@@ -64,6 +64,8 @@
   // ---------- tabs
   const tab = name => { $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name)); $$('.tab').forEach(t => t.classList.toggle('on', t.id === 't-' + name)); store.set('tab', name); };
   $$('#tabs button').forEach(b => b.onclick = () => tab(b.dataset.tab));
+  // Designs is in Settings now (it was a page of its own)
+  if (store.get('tab') === 'design') { store.set('tab', 'settings'); setTimeout(() => { const d = $('#designs'); if (d) d.scrollIntoView(); }, 300); }
   tab(store.get('tab', 'lyrics'));
   if (!$('.tab.on')) tab('lyrics');
 

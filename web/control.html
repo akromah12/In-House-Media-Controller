@@ -27,7 +27,6 @@
   <button data-tab="bg" title="Backgrounds (1-9)"><i class="bi bi-image"></i><span>Backgrounds</span></button>
   <button data-tab="video" title="Videos"><i class="bi bi-film"></i><span>Videos</span></button>
   <button data-tab="music" title="Music"><i class="bi bi-music-note-list"></i><span>Music</span></button>
-  <button data-tab="design" title="Your own lyrics / Bible designs"><i class="bi bi-palette"></i><span>Designs</span></button>
   <div class="side-gap"></div>
   <button data-tab="screens" title="The displays connected to this computer: which ones show the service"><i class="bi bi-display"></i><span>Screens</span></button>
   <button data-tab="settings" title="Settings"><i class="bi bi-gear"></i><span>Settings</span></button>
@@ -377,7 +376,31 @@
       <p class="hint">Click a song to get it ready (Preview), then <b>Out</b> or <kbd>Enter</kbd> plays it. <b>Hide</b> fades it out. Music plays through this computer's sound (the hall's speakers when they are connected to it).</p>
     </div>
 
-    <div class="tab" id="t-design">
+    <div class="tab" id="t-screens">
+      <h6>Displays connected to this computer</h6>
+      <div class="scr-list" id="scrList"></div>
+      <p class="hint mt-2">Screen 1 is the main hall screen (choose its display at the top right). Switch on any other display to use it as another hall screen, and give it a name (Side TV, Lobby, Stage monitor...). Every screen shows the same, unless a rundown cue is set to some screens only (the <i class="bi bi-display"></i> button on the cue): the others then stay on what they showed.</p>
+    </div>
+
+    <div class="tab" id="t-settings">
+      <h6>The church: name, logo and colours</h6>
+      <div id="churchBox"></div>
+      <h6 class="mt-3">Lyrics and Bible programs</h6>
+      <div class="grid2">
+        <label>LyricDisplay address <input id="setLd" class="form-control form-control-sm" placeholder="127.0.0.1:4000"></label>
+        <label>BibleShow Output folder <input id="setBs" class="form-control form-control-sm" placeholder="C:\BibleShow5\Output"></label>
+      </div>
+      <p class="hint">BibleShow: turn on its Data output (Settings › Output › Data). LyricDisplay must run on this computer.</p>
+      <h6 class="mt-3">Song library <button class="btn btn-sm btn-link" id="libAdd"><i class="bi bi-folder-plus"></i> Add a folder</button></h6>
+      <p class="hint">Folders of song files (.txt / .lrc) the app uses where they are, without copying: for example your hymn folders (SDAH English, English + Twi, Twi). LyricDisplay's folders are added by themselves the first time. Songs you make here go in the app's own folder (My songs).</p>
+      <div class="list" id="libList"></div>
+      <h6 class="mt-3">The church's lyrics screen</h6>
+      <div class="grid2">
+        <label>Footer, left <input id="footL" class="form-control form-control-sm" placeholder="as in the graphic   (- = none)"></label>
+        <label>Footer, right <input id="footR" class="form-control form-control-sm" placeholder="as in the graphic   (- = none)"></label>
+      </div>
+      <div class="form-check form-switch mt-2"><input class="form-check-input" type="checkbox" id="ownBg"><label class="form-check-label" for="ownBg">Words and verses keep their own background (off: your hall background shows behind them)</label></div>
+      <h6 class="mt-3" id="designs"><i class="bi bi-palette"></i> Designs: your own lyrics and Bible look</h6>
       <div class="toolbar">
         <label>Design <select id="dsKey" class="form-select form-select-sm"><option value="lyrics-fs">Lyrics, full screen</option><option value="lyrics-lt">Lyrics, lower third</option><option value="bible-fs">Bible, full screen</option><option value="bible-lt">Bible, lower third</option></select></label>
         <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="dsOn"><label class="form-check-label" for="dsOn">Use my design on the hall screen (off: the church's graphic)</label></div>
@@ -421,32 +444,6 @@
           </div>
         </div>
       </div>
-    </div>
-
-    <div class="tab" id="t-screens">
-      <h6>Displays connected to this computer</h6>
-      <div class="scr-list" id="scrList"></div>
-      <p class="hint mt-2">Screen 1 is the main hall screen (choose its display at the top right). Switch on any other display to use it as another hall screen, and give it a name (Side TV, Lobby, Stage monitor...). Every screen shows the same, unless a rundown cue is set to some screens only (the <i class="bi bi-display"></i> button on the cue): the others then stay on what they showed.</p>
-    </div>
-
-    <div class="tab" id="t-settings">
-      <h6>The church: name, logo and colours</h6>
-      <div id="churchBox"></div>
-      <h6 class="mt-3">Lyrics and Bible programs</h6>
-      <div class="grid2">
-        <label>LyricDisplay address <input id="setLd" class="form-control form-control-sm" placeholder="127.0.0.1:4000"></label>
-        <label>BibleShow Output folder <input id="setBs" class="form-control form-control-sm" placeholder="C:\BibleShow5\Output"></label>
-      </div>
-      <p class="hint">BibleShow: turn on its Data output (Settings › Output › Data). LyricDisplay must run on this computer.</p>
-      <h6 class="mt-3">Song library <button class="btn btn-sm btn-link" id="libAdd"><i class="bi bi-folder-plus"></i> Add a folder</button></h6>
-      <p class="hint">Folders of song files (.txt / .lrc) the app uses where they are, without copying: for example your hymn folders (SDAH English, English + Twi, Twi). LyricDisplay's folders are added by themselves the first time. Songs you make here go in the app's own folder (My songs).</p>
-      <div class="list" id="libList"></div>
-      <h6 class="mt-3">The church's lyrics screen</h6>
-      <div class="grid2">
-        <label>Footer, left <input id="footL" class="form-control form-control-sm" placeholder="as in the graphic   (- = none)"></label>
-        <label>Footer, right <input id="footR" class="form-control form-control-sm" placeholder="as in the graphic   (- = none)"></label>
-      </div>
-      <div class="form-check form-switch mt-2"><input class="form-check-input" type="checkbox" id="ownBg"><label class="form-check-label" for="ownBg">Words and verses keep their own background (off: your hall background shows behind them)</label></div>
       <h6 class="mt-3" id="share">Share with the livestream (vMix / OBS on another computer)</h6>
       <div class="toolbar"><button class="btn btn-sm btn-primary" id="shareOn">Share</button> <span class="hint m-0" id="shareState"></span></div>
       <div id="shareBox" class="sharebox" style="display:none"></div>
