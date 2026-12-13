@@ -46,21 +46,51 @@ window.BIBLE = (() => {
         return { title: label(b, c, v1) + (v2 > v1 ? '-' + v2 : ''), verses: out, picked: v2 - v1 + 1 };
       }
     }
-    // words: every word must be in the verse
-    const words = q.toLowerCase().split(/\s+/).filter(w => w.length > 1);
+    // words: every word must be in the verse (whole words: love, not beloved); the verses with the words in a row first.
+    // A ready-made lower-case copy of every verse (made once) keeps this fast while typing.
+    const words = q.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').split(/\s+/).filter(w => w.length > 1);
     if (!words.length) return { title: '', verses: [] };
-    // whole words (love: not beloved); the verses with the exact words in a row come first
-    const rx = words.map(w => new RegExp('\\b' + w.replace(/[^a-z0-9]/g, '') + '\\b', 'i')), phrase = words.join(' ');
+    const idx = index(), phrase = ' ' + words.join(' ') + ' ';
+    const rx = words.map(w => new RegExp('\\b' + w.replace(/[^a-z0-9']/g, '') + '\\b'));
     const exact = [], rest = [];
-    for (const b of data.books) {
-      for (let c = 0; c < b.c.length; c++) for (let v = 0; v < b.c[c].length; v++) {
-        const t = b.c[c][v];
-        if (rx.every(r => r.test(t))) (words.length > 1 && t.toLowerCase().replace(/[^a-z0-9 ]/g, '').includes(phrase) ? exact : rest).push(verse(b, c + 1, v + 1));
-      }
+    for (let i = 0; i < idx.t.length; i++) {
+      const t = idx.t[i];
+      if (!words.every(w => t.includes(w)) || !rx.every(r => r.test(t))) continue;
+      const [b, c, v] = idx.at[i];
+      (words.length > 1 && (' ' + t + ' ').includes(phrase) ? exact : rest).push(verse(b, c, v));
     }
     const all = exact.concat(rest), out = all.slice(0, 200);
-    if (all.length > 200) return { title: '"' + q + '": ' + all.length + ' verses (the first 200)', verses: out };
-    return { title: '"' + q + '": ' + out.length + ' verse' + (out.length === 1 ? '' : 's'), verses: out };
+    if (all.length > 200) return { title: '"' + q + '": ' + all.length + ' verses (the first 200)', verses: out, words };
+    return { title: '"' + q + '": ' + out.length + ' verse' + (out.length === 1 ? '' : 's'), verses: out, words };
+  }
+  let idxData = null;
+  function index() {
+    if (idxData) return idxData;
+    const t = [], at = [];
+    for (const b of data.books) for (let c = 0; c < b.c.length; c++) for (let v = 0; v < b.c[c].length; v++) {
+      t.push(b.c[c][v].toLowerCase().replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim()); at.push([b, c + 1, v + 1]);
+    }
+    return (idxData = { t, at });
+  }
+  // books for the suggestions and the Browse grid: { id, n (name), short, ch (verses in each chapter) }
+  const SHORT = { GEN: 'Gen', EXO: 'Exod', LEV: 'Lev', NUM: 'Num', DEU: 'Deut', JOS: 'Josh', JDG: 'Judg', RUT: 'Ruth', '1SA': '1 Sam', '2SA': '2 Sam',
+    '1KI': '1 Kings', '2KI': '2 Kings', '1CH': '1 Chr', '2CH': '2 Chr', EZR: 'Ezra', NEH: 'Neh', EST: 'Esth', JOB: 'Job', PSA: 'Ps', PRO: 'Prov',
+    ECC: 'Eccl', SOL: 'Song', ISA: 'Isa', JER: 'Jer', LAM: 'Lam', EZE: 'Ezek', DAN: 'Dan', HOS: 'Hos', JOE: 'Joel', AMO: 'Amos', OBA: 'Obad',
+    JON: 'Jonah', MIC: 'Mic', NAH: 'Nah', HAB: 'Hab', ZEP: 'Zeph', HAG: 'Hag', ZEC: 'Zech', MAL: 'Mal', MAT: 'Matt', MAR: 'Mark', LUK: 'Luke',
+    JOH: 'John', ACT: 'Acts', ROM: 'Rom', '1CO': '1 Cor', '2CO': '2 Cor', GAL: 'Gal', EPH: 'Eph', PHI: 'Phil', COL: 'Col', '1TH': '1 Thess',
+    '2TH': '2 Thess', '1TI': '1 Tim', '2TI': '2 Tim', TIT: 'Titus', PHM: 'Phlm', HEB: 'Heb', JAM: 'Jas', '1PE': '1 Pet', '2PE': '2 Pet',
+    '1JO': '1 John', '2JO': '2 John', '3JO': '3 John', JUD: 'Jude', REV: 'Rev' };
+  const bookInfo = b => ({ id: b.id, n: b.id === 'PSA' ? 'Psalm' : b.n, short: SHORT[b.id] || b.n, ch: b.c.map(x => x.length) });
+  async function books() { await load(); return data.books.map(bookInfo); }
+  // the books a part of a name could be ("jo" -> Job, Joel, John, Jonah, Joshua, 1 John...); exact = the one it names
+  async function suggest(q) {
+    await load();
+    const n = norm(q); if (!n) return { list: [], exact: null };
+    const one = bookOf(q), num = /^[123]/.test(n) ? n[0] : '';
+    const list = data.books.filter(b => { const bn = norm(b.n), sn = norm(SHORT[b.id] || ''); return bn.startsWith(n) || sn.startsWith(n) || (!num && bn.replace(/^[123]/, '').startsWith(n)); });
+    if (one && !list.includes(one)) list.unshift(one);
+    const exact = one && (list.length === 1 || norm(one.n) === n || norm(SHORT[one.id] || '') === n || ALIAS[n]) ? one : null;
+    return { list: list.slice(0, 14).map(bookInfo), exact: exact ? bookInfo(exact) : null };
   }
   // the verse after / before one, across chapters
   async function step(ref, n) {
@@ -71,5 +101,5 @@ window.BIBLE = (() => {
     if (v > b.c[c - 1].length) { if (c === b.c.length) return null; c++; v = 1; }
     return verse(b, c, v);
   }
-  return { load, find, step };
+  return { load, find, step, books, suggest };
 })();

@@ -281,3 +281,51 @@ details summary { cursor: pointer; }
 .sted button { border: 0; border-radius: 4px; background: rgba(0,0,0,.7); color: #fff; width: 26px; height: 24px; font-size: 12px; padding: 0; }
 .sted button:hover { background: var(--ih-accent); }
 @media (max-width: 900px) { .prctl { grid-template-columns: 1fr; } }
+/* ---------- Bible search: suggestions, Browse grid, highlights */
+.kjsug { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: -2px 0 8px; min-height: 0; }
+.kjsug:empty { display: none; }
+.kjsug .btn { padding: 2px 9px; font-size: 12.5px; }
+.kjsug .kjn { min-width: 34px; }
+.kjlab { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); margin-right: 4px; }
+.kjpick { border: 1px solid var(--ih-line); border-radius: 10px; padding: 10px; margin-bottom: 10px; background: var(--ih-panel); max-height: 340px; overflow-y: auto; }
+.kjhead { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 13px; }
+.kjgrid { display: grid; gap: 4px; }
+.kjgrid.books { grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); }
+.kjgrid.nums { grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); }
+.kjgrid .btn { padding: 4px 2px; font-size: 12.5px; }
+.kjgrid .btn:hover { background: var(--ih-accent); border-color: var(--ih-accent); color: var(--ih-on, #fff); }
+.kjtitle { font-size: 12px; font-weight: 700; color: var(--bs-secondary-color); padding: 4px 8px; }
+#kjList mark { background: color-mix(in srgb, var(--ih-gold) 35%, transparent); color: inherit; padding: 0 1px; border-radius: 3px; }
+#kjList .it.picked { box-shadow: inset 3px 0 0 var(--ih-accent); }
+#kjBrowse.active { filter: brightness(1.15); }
+/* ---------- lower thirds: photo, saved list; date / time picker; rundown Add */
+.ltphoto { display: flex; gap: 10px; align-items: flex-end; margin-top: 8px; }
+.ltphoto .btn { white-space: nowrap; }
+.ltph { width: 54px; height: 54px; border-radius: 50%; object-fit: cover; background: var(--bs-secondary-bg); border: 1px solid var(--ih-line); flex: none; }
+#ltList { max-height: 340px; }
+.ltit { gap: 6px; }
+.ltit .btn { padding: 2px 8px; font-size: 12px; flex: none; }
+.ltit .btn-danger { color: #fff; }
+.ltth { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; flex: none; }
+.ltic { width: 30px; text-align: center; font-size: 17px; color: var(--ih-accent); flex: none; }
+.when { text-align: left; }
+.when-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.when input { font-size: 18px; }
+.rdkinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rdkinds .btn { text-align: left; padding: 10px 12px; }
+.rdkinds .btn i { color: var(--ih-accent); margin-right: 6px; }
+.rform label { display: block; text-align: left; }
+.rform .grid2 { margin-top: 6px; }
+.rd .act [data-a="ed"] { color: var(--bs-secondary-color); }
+/* dialogs in the church's colour */
+.swal2-popup .swal2-confirm { background: var(--ih-accent) !important; color: var(--ih-on, #fff) !important; }
+.swal2-popup .swal2-confirm:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ih-accent) 35%, transparent) !important; }
+.rdpickw { position: relative; display: inline-flex; align-items: center; }
+.rdpickw > i { position: absolute; left: 9px; color: var(--ih-accent); font-size: 13px; pointer-events: none; }
+.rdpick { width: 270px; padding-left: 28px; border-color: var(--ih-accent); }
+.rdpicklist { position: absolute; top: calc(100% + 4px); left: 0; width: max(100%, 380px); max-height: 420px; overflow-y: auto; z-index: 50; background: var(--ih-panel); border: 1px solid var(--ih-line); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.35); padding: 4px 0; text-align: left; }
+.rdpicklist .rpg { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--ih-accent); padding: 8px 12px 3px; }
+.rdpicklist .rpg span { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--bs-secondary-color); }
+.rdpicklist .rpi { padding: 5px 12px 5px 18px; font-size: 13px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rdpicklist .rpi:hover, .rdpicklist .rpi.on { background: var(--ih-accent); color: var(--ih-on, #fff); }
+.rdpicklist .rpn { padding: 3px 18px 6px; font-size: 12px; color: var(--bs-secondary-color); }
