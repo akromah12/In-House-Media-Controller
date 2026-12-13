@@ -348,20 +348,100 @@
   const bible = () => { if (APP.state.settings.bible === 'bs') return bibleFollow(); tab('bible'); $('#kjQ').focus(); $('#kjQ').select(); };
   $('#biTyped').onclick = () => toPreview({ type: 'bible', layout: $('#biLayout').value, ref: $('#biRef').value.trim(), text: $('#biText').value.trim(), version: $('#biVer').value.trim() });
   const verseMain = v => ({ type: 'bible', layout: $('#biLayout').value, ref: v.ref, text: v.text, version: 'KJV', at: { book: v.book, c: v.c, v: v.v } });
-  async function kjFind() {
-    const box = $('#kjList'); box.innerHTML = '<div class="empty">Looking...</div>';
-    let r; try { r = await BIBLE.find($('#kjQ').value); } catch (e) { box.innerHTML = '<div class="empty">The Bible could not be read.</div>'; return; }
-    box.innerHTML = r.verses.length ? '' : '<div class="empty">Nothing found. Try "John 3:16", "Ps 23" or a word.</div>';
+  // the search: results while you type (a reference at once, words after a short pause); the newest typing wins
+  let kjSeq = 0, kjT = null;
+  const hl = (text, words) => {
+    let h = esc(text);
+    (words || []).forEach(w => { const c = w.replace(/[^a-z0-9']/gi, ''); if (c) h = h.replace(new RegExp('\\b(' + c + ')\\b', 'gi'), '<mark>$1</mark>'); });
+    return h;
+  };
+  async function kjFind(opts) {
+    const q = $('#kjQ').value, seq = ++kjSeq, box = $('#kjList');
+    if (!q.trim()) { box.innerHTML = '<div class="empty">Type a reference or some words, or press <b>Browse</b>. Click a verse for Preview, then Out (or <kbd>Enter</kbd>). <kbd>↓</kbd> <kbd>↑</kbd> next / previous verse.</div>'; $('#kjInfo') && ($('#kjInfo').textContent = ''); return; }
+    let r; try { r = await BIBLE.find(q); } catch (e) { box.innerHTML = '<div class="empty">The Bible could not be read.</div>'; return; }
+    if (seq !== kjSeq) return;                                   // newer typing came in meanwhile
+    box.innerHTML = r.verses.length ? `<div class="kjtitle">${esc(r.title)}</div>` : '<div class="empty">Nothing found. Try "John 3:16", "jn 3 16", "Ps 23" or a few words.</div>';
+    const frag = document.createDocumentFragment();
     r.verses.forEach((v, i) => {
-      const d = document.createElement('div'); d.className = 'it'; d.dataset.ref = v.ref;
-      d.innerHTML = `<span><b>${esc(v.ref)}</b>${esc(v.text)}</span><button data-a="rd" title="Add to the rundown"><i class="bi bi-list-ol"></i></button><button title="Add to the set list">+</button>`;
-      d.onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.a === 'rd') return rdBible(blOf(v)); if (b) return blAdd(blOf(v)); last = 'bible'; store.set('lastWords', last); toPreview(verseMain(v)); };
-      box.appendChild(d);
+      const d = document.createElement('div'); d.className = 'it' + (r.picked && i < r.picked ? ' picked' : ''); d.dataset.ref = v.ref;
+      d.innerHTML = `<span><b>${esc(v.ref)}</b>${hl(v.text, r.words)}</span><button data-a="rd" title="Add to the rundown"><i class="bi bi-list-ol"></i></button><button title="Add to the set list">+</button>`;
+      d.onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.a === 'rd') return rdBible(blOf(v)); if (b) return blAdd(blOf(v)); last = 'bible'; store.set('lastWords', last); kjRecent(r.picked ? r.title : v.ref); toPreview(verseMain(v)); };
+      frag.appendChild(d);
     });
-    // a reference: its first verse straight into Preview (Enter then shows it)
-    if (r.picked && r.verses[0]) { await toPreview(verseMain(r.verses[0])); $('#kjQ').blur(); }
+    box.appendChild(frag); box.scrollTop = 0;
+    // a reference: its first verse straight into Preview (Enter / Take then shows it)
+    if (r.picked && r.verses[0] && (opts || {}).preview !== false) { await toPreview(verseMain(r.verses[0])); kjRecent(r.title); }
     markVerses(APP.state);
   }
+  // the row under the box: the books a name could be, then the chapters, then the verses; recent searches when empty
+  const kjRecent = ref => { if (!ref) return; const L = store.get('bibleRecent', []).filter(x => x !== ref); L.unshift(ref); store.set('bibleRecent', L.slice(0, 10)); };
+  const chip = (q, t, cls) => `<button class="btn btn-sm ${cls || 'btn-outline-secondary'}" data-q="${esc(q)}">${esc(t)}</button>`;
+  async function kjSuggest() {
+    const q = $('#kjQ').value, box = $('#kjSug');
+    if (!q.trim()) { const R = store.get('bibleRecent', []); box.innerHTML = R.length ? '<span class="kjlab">Recent</span>' + R.map(x => chip(x, x)).join('') : ''; return; }
+    const m = q.match(/^\s*((?:[123]\s*)?[a-z][a-z .]*?)\s*(?:(\d+)\s*(?:[:. ]\s*(\d*))?)?\s*$/i);
+    if (!m) { box.innerHTML = ''; return; }
+    const s = await BIBLE.suggest(m[1]); if ($('#kjQ').value !== q) return;
+    const b = s.exact || (s.list.length === 1 ? s.list[0] : null);
+    if (!m[2]) {                                                   // only a name: the books, or the chapters of the one it names
+      if (b && (s.exact || s.list.length === 1)) box.innerHTML = `<span class="kjlab">${esc(b.n)}</span>` + b.ch.map((_, i) => chip(b.n + ' ' + (i + 1), String(i + 1), 'btn-outline-secondary kjn')).join('');
+      else box.innerHTML = s.list.length ? '<span class="kjlab">Books</span>' + s.list.map(x => chip(x.n + ' ', x.n)).join('') : '';
+    } else if (b && !m[3]) {                                       // a book and a chapter: its verses
+      const c = Math.min(+m[2], b.ch.length), n = b.ch[c - 1] || 0;
+      box.innerHTML = `<span class="kjlab">${esc(b.n)} ${c}</span>` + Array.from({ length: n }, (_, i) => chip(b.n + ' ' + c + ':' + (i + 1), String(i + 1), 'btn-outline-secondary kjn')).join('');
+    } else box.innerHTML = '';
+  }
+  $('#kjSug').onclick = e => {
+    const b = e.target.closest('[data-q]'); if (!b) return;
+    $('#kjQ').value = b.dataset.q; $('#kjQ').focus();
+    kjSuggest(); if (/\d/.test(b.dataset.q)) kjFind();
+  };
+  $('#kjQ').oninput = () => {
+    kjSuggest();
+    clearTimeout(kjT);
+    const q = $('#kjQ').value.trim();
+    if (/\d/.test(q)) kjT = setTimeout(() => kjFind(), 120);                         // a reference: almost at once
+    else if (q.length >= 3) kjT = setTimeout(() => kjFind({ preview: false }), 350); // words: when typing pauses
+    else if (!q) kjFind();
+  };
+  $('#kjQ').onfocus = () => { if (!$('#kjQ').value.trim()) kjSuggest(); };
+  $('#kjX').onclick = () => { $('#kjQ').value = ''; kjFind(); kjSuggest(); $('#kjQ').focus(); };
+
+  // Browse: the 66 books (Old / New Testament), then the chapters, then the verses
+  let kjB = null;
+  async function kjPick(step, b, c) {
+    const box = $('#kjPick'), B = await BIBLE.books();
+    if (step === 'books') {
+      const grid = L => L.map(x => `<button class="btn btn-sm btn-outline-secondary" data-b="${x.id}" title="${esc(x.n)}">${esc(x.short)}</button>`).join('');
+      box.innerHTML = `<div class="kjhead"><b>Old Testament</b></div><div class="kjgrid books">${grid(B.slice(0, 39))}</div><div class="kjhead mt-2"><b>New Testament</b></div><div class="kjgrid books">${grid(B.slice(39))}</div>`;
+    } else if (step === 'ch') {
+      kjB = B.find(x => x.id === b);
+      box.innerHTML = `<div class="kjhead"><button class="btn btn-sm btn-link p-0" data-back="books"><i class="bi bi-chevron-left"></i> Books</button> <b>${esc(kjB.n)}</b> <span class="text-body-secondary">chapter</span></div>`
+        + `<div class="kjgrid nums">${kjB.ch.map((_, i) => `<button class="btn btn-sm btn-outline-secondary" data-c="${i + 1}">${i + 1}</button>`).join('')}</div>`;
+    } else {
+      box.innerHTML = `<div class="kjhead"><button class="btn btn-sm btn-link p-0" data-back="books"><i class="bi bi-chevron-left"></i> Books</button> <button class="btn btn-sm btn-link p-0" data-back="ch">${esc(kjB.n)}</button> <b>${c}</b> <span class="text-body-secondary">verse</span>`
+        + ` <button class="btn btn-sm btn-outline-primary ms-2" data-whole="${c}">The whole chapter</button></div>`
+        + `<div class="kjgrid nums">${Array.from({ length: kjB.ch[c - 1] }, (_, i) => `<button class="btn btn-sm btn-outline-secondary" data-v="${i + 1}">${i + 1}</button>`).join('')}</div>`;
+      box.dataset.c = c;
+    }
+  }
+  $('#kjPick').onclick = e => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.back) return kjPick(t.dataset.back, kjB && kjB.id);
+    if (t.dataset.b) return kjPick('ch', t.dataset.b);
+    if (t.dataset.c) return kjPick('v', kjB.id, +t.dataset.c);
+    const c = +$('#kjPick').dataset.c;
+    if (t.dataset.whole) { $('#kjQ').value = kjB.n + ' ' + c; kjFind(); }
+    else if (t.dataset.v) { $('#kjQ').value = kjB.n + ' ' + c + ':' + t.dataset.v; kjFind(); }
+    $('#kjPick').style.display = 'none'; $('#kjBrowse').classList.remove('active'); kjSuggest();
+  };
+  $('#kjBrowse').onclick = () => {
+    const p = $('#kjPick'), open = p.style.display === 'none';
+    p.style.display = open ? '' : 'none'; $('#kjBrowse').classList.toggle('active', open);
+    if (open) kjPick('books');
+  };
+  // ready before the first search: the Bible, then its word index, while nothing else is going on
+  BIBLE.load().then(() => setTimeout(() => BIBLE.find('zzqx'), 1500)).catch(() => {});
   // the Bible set list: this service's scriptures, prepared beforehand (click = Preview, double-click = on the hall screen now)
   const blMain = it => ({ type: 'bible', layout: $('#biLayout').value, ref: it.ref, text: it.text, version: it.version || 'KJV', at: it.at });
   const blAdd = it => APP.change(s => { s.bibleList = s.bibleList || []; if (!s.bibleList.some(x => x.ref === it.ref)) s.bibleList.push(it); });
@@ -398,7 +478,7 @@
     $$('#kjList .it, #blList .it').forEach(d => { d.classList.toggle('on', d.dataset.ref === pg); d.style.outline = d.dataset.ref === pv && pv !== pg ? '1px solid var(--accent)' : ''; });
   }
   $('#kjGo').onclick = kjFind;
-  $('#kjQ').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); kjFind(); } if (e.key === 'Escape') $('#kjQ').blur(); e.stopPropagation(); };
+  $('#kjQ').onkeydown = async e => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(kjT); const ref = /\d/.test($('#kjQ').value); await kjFind(); if (!ref) { const f = $('#kjList .it'); if (f) f.click(); } } if (e.key === 'Escape') $('#kjQ').blur(); e.stopPropagation(); };
   // ↓ ↑ on a built-in verse: the next / previous verse (on the hall screen if one is up there, else in Preview)
   const verseStep = n => {
     const s = APP.state, where = s.program.main && s.program.main.type === 'bible' && s.program.main.at ? 'program' : s.preview.main && s.preview.main.type === 'bible' && s.preview.main.at ? 'preview' : null;

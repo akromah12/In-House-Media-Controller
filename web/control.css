@@ -251,3 +251,21 @@ details summary { cursor: pointer; }
 .chlogo select { flex: 1; min-width: 0; }
 .chlogo .btn { white-space: nowrap; }
 .chlg { width: 40px; height: 40px; object-fit: contain; border-radius: 8px; background: #20262e; padding: 4px; flex: none; }
+
+/* ---------- Bible search: suggestions, Browse grid, highlights */
+.kjsug { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: -2px 0 8px; min-height: 0; }
+.kjsug:empty { display: none; }
+.kjsug .btn { padding: 2px 9px; font-size: 12.5px; }
+.kjsug .kjn { min-width: 34px; }
+.kjlab { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); margin-right: 4px; }
+.kjpick { border: 1px solid var(--ih-line); border-radius: 10px; padding: 10px; margin-bottom: 10px; background: var(--ih-panel); max-height: 340px; overflow-y: auto; }
+.kjhead { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 13px; }
+.kjgrid { display: grid; gap: 4px; }
+.kjgrid.books { grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); }
+.kjgrid.nums { grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); }
+.kjgrid .btn { padding: 4px 2px; font-size: 12.5px; }
+.kjgrid .btn:hover { background: var(--ih-accent); border-color: var(--ih-accent); color: var(--ih-on, #fff); }
+.kjtitle { font-size: 12px; font-weight: 700; color: var(--bs-secondary-color); padding: 4px 8px; }
+#kjList mark { background: color-mix(in srgb, var(--ih-gold) 35%, transparent); color: inherit; padding: 0 1px; border-radius: 3px; }
+#kjList .it.picked { box-shadow: inset 3px 0 0 var(--ih-accent); }
+#kjBrowse.active { filter: brightness(1.15); }
