@@ -35,15 +35,22 @@ own designs (full screen / lower third), overlays 1-4, Preview / Out / Hide ever
 play, footer words, Bootstrap look with light / dark. Lyrics from / Bible from choose the app or LyricDisplay / BibleShow;
 Share passes on either. Livestream 1.0.16 (PRs) has the matching Lyrics from / Bible from.
 
+## Done in 0.3.0
+Screens (extra hall screens, one window each: server.rs place_extras; output.html?screen=ID; a cue for some screens
+leaves the others on held[ID], common.js APP.change), rundown P / play / H and a screen per cue, Graphics (the church's
+FS graphics with editable words, Offering QR, Countdown end time, background per graphic: settings.gfx), Videos and
+Music players with set lists, Hall Media folders and Add files, 4 stingers with the logo plus own videos, SDAH hymns built
+in (hymns/, songs.rs seed_hymns), Google + Paste lyrics, overlays 1-8, announcement list, sticky Preview / Out / Hide.
+
 ## Still to do (next steps of the brief)
 1. Try the built app on the real hall screen: HDMI and a wireless display, unplug / replug, Mac full screen.
 2. Try Presentations on a Mac (Keynote export, PDFKit) and the file picker in the built app.
-3. The operator's own stingers (WebM with alpha) as well as the built-in wipe; announcement list (several, with pictures).
+3. Try several hall screens on real displays (HDMI and wireless), and the Add files pickers on Windows and Mac.
 4. Credit on the HTML hymn graphics (the vMix titles have it since livestream 1.0.15).
 5. Keep idle loops light (the spin loop and MOTION pages animate all the time).
-6. Stage screen and more outputs (0.3), NDI output (0.4).
+6. Stage screen (the words only, with a clock), NDI output (0.4).
 
 ## Testing without building
 `bash scripts/use-brand.sh anz`, then a small server that serves `web/`, `brand/gfx` at `/gfx/`, `brand/brand.json`, and
-answers `/__state` (GET: `{"rev":N,"state":...}`, POST with header `X-App: 1`), `/__list?dir=backgrounds|overlays`,
+answers `/__displays`, `/__output`, `/__state` (GET: `{"rev":N,"state":...}`, POST with header `X-App: 1`), `/__list?dir=backgrounds|overlays`,
 `/__media`, `/__file/NAME`, `/__pres`, `/__slide/DECK/FILE` and `/__bibleshow`. Without `/__events` the pages ask every half second.

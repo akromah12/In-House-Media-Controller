@@ -57,6 +57,26 @@ pub fn pick(folder: bool, prompt: &str) -> Option<PathBuf> {
     out.map(|s| s.trim_end_matches('/').to_string()).filter(|s| !s.is_empty()).map(PathBuf::from)
 }
 
+/// several files at once (Hall Media › Add files): what = Pictures / Music / Videos / all
+pub fn pick_many(what: &str) -> Vec<PathBuf> {
+    let (title, win, mac) = match what {
+        "Pictures" => ("Choose pictures", "Pictures|*.png;*.jpg;*.jpeg;*.webp;*.gif", "{\"png\", \"jpg\", \"jpeg\", \"webp\", \"gif\", \"public.image\"}"),
+        "Music" => ("Choose music", "Music|*.mp3;*.m4a;*.wav;*.ogg;*.aac;*.flac", "{\"mp3\", \"m4a\", \"wav\", \"ogg\", \"aac\", \"flac\", \"public.audio\"}"),
+        "Videos" => ("Choose videos", "Videos|*.mp4;*.m4v;*.mov;*.webm", "{\"mp4\", \"m4v\", \"mov\", \"webm\", \"public.movie\"}"),
+        _ => ("Choose pictures, music or videos", "Pictures, music and videos|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.mp3;*.m4a;*.wav;*.ogg;*.aac;*.flac;*.mp4;*.m4v;*.mov;*.webm", ""),
+    };
+    let out = if cfg!(target_os = "macos") {
+        let of = if mac.is_empty() { String::new() } else { format!(" of type {}", mac) };
+        let s = format!("set fs to choose file with prompt \"{}\"{} with multiple selections allowed\nset t to \"\"\nrepeat with f in fs\nset t to t & POSIX path of f & linefeed\nend repeat\nreturn t", title, of);
+        Command::new("osascript").args(["-e", s.as_str()]).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+    } else {
+        powershell(&format!("Add-Type -AssemblyName System.Windows.Forms; $o = New-Object System.Windows.Forms.Form -Property @{{ TopMost = $true; ShowInTaskbar = $false }}; \
+            $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = '{}'; $d.Multiselect = $true; $d.Filter = '{}|All files|*.*'; \
+            if ($d.ShowDialog($o) -eq 'OK') {{ [Console]::Out.Write(($d.FileNames -join \"`n\")) }}", title, win))
+    };
+    out.unwrap_or_default().lines().map(|l| l.trim()).filter(|l| !l.is_empty()).map(PathBuf::from).filter(|p| p.is_file()).collect()
+}
+
 pub fn clean(s: &str) -> String {
     let c: String = s.chars().filter(|c| c.is_alphanumeric() || " -_()&',.".contains(*c)).collect();
     let c = c.trim().trim_matches('.').to_string();

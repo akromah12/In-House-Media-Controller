@@ -39,7 +39,9 @@
 (function(){
   let end, total;
   const at = BRAND.q('at',''), done = BRAND.q('done','We are live!');
-  if (at) { const [h,m] = at.split(':').map(Number); end = new Date(); end.setHours(h, m||0, 0, 0); total = Math.max(60, (end - Date.now())/1000); }
+  const endAt = +BRAND.q('end', '0');   // In House: the end time fixed when it went out, so every screen shows the same
+  if (endAt) { end = new Date(endAt); total = Math.max(1, +BRAND.q('total', '0') || (endAt - Date.now()) / 1000); }
+  else if (at) { const [h,m] = at.split(':').map(Number); end = new Date(); end.setHours(h, m||0, 0, 0); total = Math.max(60, (end - Date.now())/1000); }
   else { total = parseFloat(BRAND.q('min','10'))*60; end = new Date(Date.now() + total*1000); }
   const clock = document.getElementById('clock'), prg = document.getElementById('prg');
   function tick(){

@@ -7,5 +7,6 @@
   "port": 8199,
   "event": "Melbourne-Ghana SDA Fellowship",
   "theme": "",
-  "campReveal": false
+  "campReveal": false,
+  "stLogo": "logo-mark-white.png"
 }

@@ -106,7 +106,7 @@ fn ld_roots() -> Vec<PathBuf> {
 pub fn libs(conf: &Path) -> Vec<PathBuf> {
     match fs::read_to_string(libs_file(conf)).ok().and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok()) {
         Some(v) => v.into_iter().map(PathBuf::from).collect(),
-        None => { let v = ld_roots(); libs_save(conf, &v); v }
+        None => { let v: Vec<PathBuf> = ld_roots().into_iter().filter(|p| !church_copy(p)).collect(); libs_save(conf, &v); v }
     }
 }
 fn libs_save(conf: &Path, v: &[PathBuf]) {
@@ -146,7 +146,7 @@ fn lib_songs(label: &str, dir: &Path) -> Vec<String> {
     while let Some((d, pre, depth)) = walk.pop() {
         for e in fs::read_dir(&d).map(|rd| rd.flatten().collect::<Vec<_>>()).unwrap_or_default() {
             let p = e.path(); let name = e.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') { continue; }
+            if name.starts_with('.') || name.starts_with('_') { continue; }
             if p.is_dir() { if depth < 4 { walk.push((p, format!("{}{}/", pre, name), depth + 1)); } continue; }
             if !KINDS.contains(&ext_of(&p).as_str()) { continue; }
             if let Some(stem) = p.file_stem() { out.push(format!("{}/{}{}", label, pre, stem.to_string_lossy())); }
@@ -171,6 +171,41 @@ pub fn lib_remove(conf: &Path, path: &str) -> Value {
     v.retain(|p| p.to_string_lossy() != path);
     libs_save(conf, &v);
     libs_info(conf)
+}
+
+// ------------------------------------------------------------------ the church's hymns (SDAH English, English + Twi, Twi)
+// Built into the app (hymns/ in its resources). The first time, they are copied to Documents/<app>/Hymns (so they can be
+// edited like any song) and their folders added to the library, before LyricDisplay's folders. A folder taken out of the
+// library stays out: hymns-added marks that it was done once.
+fn copy_tree(from: &Path, to: &Path) {
+    let _ = fs::create_dir_all(to);
+    for e in fs::read_dir(from).map(|rd| rd.flatten().collect::<Vec<_>>()).unwrap_or_default() {
+        let (p, q) = (e.path(), to.join(e.file_name()));
+        if p.is_dir() { copy_tree(&p, &q); } else if !q.exists() { let _ = fs::copy(&p, &q); }
+    }
+}
+/// the livestream app's copies of the same hymns (…\Hymns\English, Twi, English + Twi), so they are not listed twice
+fn church_copy(p: &Path) -> bool {
+    let up = p.parent().and_then(|d| d.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let me = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    up.eq_ignore_ascii_case("Hymns") && ["English", "Twi", "English + Twi", "SDAH English", "SDAH Twi", "SDAH English + Twi"].contains(&me.as_str())
+}
+pub fn seed_hymns(built_in: &Path, docs: &Path, conf: &Path) {
+    let mut ours: Vec<PathBuf> = Vec::new();
+    let mut names: Vec<String> = fs::read_dir(built_in).map(|rd| rd.flatten().filter(|e| e.path().is_dir())
+        .map(|e| e.file_name().to_string_lossy().to_string()).collect()).unwrap_or_default();
+    names.sort();
+    for n in names {
+        let to = docs.join("Hymns").join(&n);
+        if !to.exists() { copy_tree(&built_in.join(&n), &to); }
+        ours.push(to);
+    }
+    let mark = conf.join("hymns-added");
+    if ours.is_empty() || mark.exists() { return; }
+    let mut v: Vec<PathBuf> = libs(conf).into_iter().filter(|p| !(church_copy(p) && !ours.contains(p))).collect();
+    for (i, p) in ours.iter().enumerate() { if !v.contains(p) { v.insert(i.min(v.len()), p.clone()); } }
+    libs_save(conf, &v);
+    let _ = fs::write(mark, "1");
 }
 
 // ------------------------------------------------------------------ online search (LRCLIB, lyrics.ovh)
@@ -209,4 +244,16 @@ pub fn fetch(artist: &str, title: &str) -> Value {
         Some(v) if v["lyrics"].as_str().map(|s| !s.trim().is_empty()).unwrap_or(false) => json!({ "lyrics": v["lyrics"].as_str().unwrap().trim() }),
         _ => json!({ "error": "No words found for that song." }),
     }
+}
+
+/// Google: opens the computer's web browser on a Google search for the song's lyrics (the operator copies the words and
+/// pastes them with Paste lyrics); only this one address is ever opened
+pub fn google(q: &str) -> Value {
+    let q = q.trim();
+    if q.is_empty() { return json!({ "error": "Type a song title first." }); }
+    let url = format!("https://www.google.com/search?q={}", enc(&format!("{} lyrics", q)));
+    let r = if cfg!(windows) { std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url.as_str()]).spawn() }
+        else if cfg!(target_os = "macos") { std::process::Command::new("open").arg(&url).spawn() }
+        else { std::process::Command::new("xdg-open").arg(&url).spawn() };
+    match r { Ok(_) => json!({ "ok": true }), Err(e) => json!({ "error": e.to_string() }) }
 }

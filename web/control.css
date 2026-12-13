@@ -62,7 +62,7 @@ label > .form-control, label > .form-select, label > .input-group { margin-top: 
 #words.off { color: var(--ih-gold); border-color: var(--ih-gold); }
 
 /* ---------- overlays 1-4 (vMix style) */
-.ovbar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 4px 16px 10px; }
+.ovbar { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; padding: 4px 16px 10px; }
 .ov { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--ih-line); border-radius: 8px; background: var(--ih-panel); min-width: 0; }
 .ov .num { width: 34px; height: 34px; flex: 0 0 34px; border-radius: 7px; border: 1px solid var(--ih-line); background: var(--bs-secondary-bg); color: var(--bs-body-color); font-weight: 700; font-size: 15px; }
 .ov .num:hover { border-color: var(--bs-secondary-color); }
@@ -176,3 +176,60 @@ details summary { cursor: pointer; }
 .list .it small.lib { font-size: 10.5px; padding: 0 6px; border-radius: 10px; background: var(--bs-secondary-bg); white-space: nowrap; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
 #libList .it { cursor: default; }
 #libList .it span small { color: var(--bs-secondary-color); margin-left: 6px; }
+
+/* Preview / Out / Hide stay at the top of their section while it scrolls */
+.panel > .tab > .pob:first-child { position: sticky; top: -14px; z-index: 6; margin: -14px -16px 12px; padding: 12px 16px; background: var(--ih-panel); border-radius: 10px 10px 0 0; }
+
+/* Videos and Music: a player, then the list and its set list side by side */
+.player { border: 1px solid var(--ih-line); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; background: var(--bs-tertiary-bg); }
+.pl-now { display: flex; align-items: center; gap: 12px; }
+.pl-now > i { font-size: 26px; color: var(--ih-accent); }
+.pl-now b { display: block; font-size: 15px; }
+.pl-now small { color: var(--bs-secondary-color); font-variant-numeric: tabular-nums; }
+.pl-seek { margin: 8px 0 4px; }
+.pl-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pl-btns .btn.active { background: var(--ih-accent); color: #fff; border-color: var(--ih-accent); }
+.pl-vol { width: 140px; margin-left: auto; }
+.cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.list .it.pv { outline: 1px solid var(--ih-accent); }
+
+/* stingers: four cards with a small moving picture of each */
+.stingers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.stg-card { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--ih-line); border-radius: 9px; }
+.stg-card.on { border-color: var(--ih-accent); box-shadow: 0 0 0 1px var(--ih-accent); }
+.stg-thumb { position: relative; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: #111; }
+.stg-thumb i { position: absolute; display: block; }
+.stg-thumb.s1 i { top: -10%; height: 120%; width: 60%; transform: skewX(-14deg); animation: th-sweep 2.4s cubic-bezier(.7, 0, .3, 1) infinite; }
+.stg-thumb.s1 i:nth-child(1) { background: #0b6b35; left: -70%; } .stg-thumb.s1 i:nth-child(2) { background: #ffc23d; width: 8%; left: -70%; animation-delay: .06s; } .stg-thumb.s1 i:nth-child(3) { background: #04170e; left: -70%; animation-delay: .12s; }
+@keyframes th-sweep { 0%, 15% { left: -70%; } 45%, 55% { left: 0%; width: 100%; } 85%, 100% { left: 130%; } }
+.stg-thumb.s2 i { inset: 0; animation: th-iris 2.4s ease infinite; } .stg-thumb.s2 i:nth-child(1) { background: #ffc23d; } .stg-thumb.s2 i:nth-child(2) { background: #0b6b35; animation-delay: .08s; } .stg-thumb.s2 i:nth-child(3) { background: #04170e; animation-delay: .16s; }
+@keyframes th-iris { 0%, 15% { clip-path: circle(0% at 50% 50%); } 45%, 55% { clip-path: circle(75% at 50% 50%); } 85%, 100% { clip-path: circle(0% at 50% 50%); } }
+.stg-thumb.s3 i:nth-child(1), .stg-thumb.s3 i:nth-child(2) { left: 0; right: 0; height: 51%; background: #04170e; animation: 2.4s ease infinite; }
+.stg-thumb.s3 i:nth-child(1) { top: 0; animation-name: th-top; } .stg-thumb.s3 i:nth-child(2) { bottom: 0; animation-name: th-bot; }
+.stg-thumb.s3 i:nth-child(3) { left: 0; right: 0; top: 50%; height: 3px; margin-top: -1px; background: #ffc23d; animation: th-line 2.4s ease infinite; }
+@keyframes th-top { 0%, 15% { transform: translateY(-100%); } 45%, 55% { transform: none; } 85%, 100% { transform: translateY(-100%); } }
+@keyframes th-bot { 0%, 15% { transform: translateY(100%); } 45%, 55% { transform: none; } 85%, 100% { transform: translateY(100%); } }
+@keyframes th-line { 0%, 40% { transform: scaleX(0); } 48%, 55% { transform: scaleX(1); } 62%, 100% { transform: scaleX(0); } }
+.stg-thumb.s4 i:nth-child(1) { inset: 0; background: radial-gradient(circle, #0b6b35, #04170e 72%); animation: th-flash 2.4s ease infinite; }
+@keyframes th-flash { 0%, 15% { opacity: 0; } 45%, 55% { opacity: 1; } 85%, 100% { opacity: 0; } }
+.stg-thumb b { position: absolute; left: 50%; top: 50%; width: 30%; height: 40%; transform: translate(-50%, -50%); background: center / contain no-repeat; opacity: 0; animation: th-flash 2.4s ease infinite; }
+.panel > .tab > .pob:not(:first-child) { position: sticky; top: -14px; z-index: 6; background: var(--ih-panel); padding: 10px 0; }
+
+/* Screens: one button per graphic */
+.scr-pick { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* rundown cue buttons, like the livestream rundown: P (Preview), play (out now), H (take it off), screens */
+.rd .act .rd-p, .rd .act .rd-h { font-weight: 800; font-size: 12px; min-width: 26px; }
+.rd .act .rd-p { color: var(--ih-accent); }
+.rd .act .rd-go { color: #fff; background: var(--bs-danger); border-radius: 6px; }
+.rd .act .rd-to { width: auto; padding: 0 6px; font-size: 11px; white-space: nowrap; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.rd .act .rd-to.some { color: var(--ih-accent); font-weight: 700; }
+
+/* Screens: one card per connected display */
+.scr-list { display: flex; flex-direction: column; gap: 8px; }
+.scr-card { display: grid; grid-template-columns: auto 1fr auto 220px; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--ih-line); border-radius: 10px; }
+.scr-card > i { font-size: 24px; color: var(--bs-secondary-color); }
+.scr-card.on { border-color: var(--ih-accent); }
+.scr-card.on > i { color: var(--ih-accent); }
+.scr-info b { display: block; }
+.scr-info small { color: var(--bs-secondary-color); }

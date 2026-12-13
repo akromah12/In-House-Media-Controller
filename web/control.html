@@ -20,12 +20,16 @@
   <button data-tab="bible" title="Bible (B)"><i class="bi bi-book"></i><span>Bible</span></button>
   <button data-tab="pres" title="Presentations (P)"><i class="bi bi-easel2"></i><span>Slides</span></button>
   <button data-tab="announce" title="Announcement"><i class="bi bi-megaphone"></i><span>Announce</span></button>
+  <button data-tab="graphics" title="Welcome, Offering, Countdown, After service and the church's other full-screen graphics"><i class="bi bi-window-fullscreen"></i><span>Graphics</span></button>
   <button data-tab="lt" title="Lower third (N)"><i class="bi bi-person-badge"></i><span>Lower third</span></button>
   <button data-tab="ticker" title="Ticker (T)"><i class="bi bi-newspaper"></i><span>Ticker</span></button>
   <button data-tab="anim" title="Logos and animations"><i class="bi bi-stars"></i><span>Logos</span></button>
   <button data-tab="bg" title="Backgrounds (1-9)"><i class="bi bi-image"></i><span>Backgrounds</span></button>
+  <button data-tab="video" title="Videos"><i class="bi bi-film"></i><span>Videos</span></button>
+  <button data-tab="music" title="Music"><i class="bi bi-music-note-list"></i><span>Music</span></button>
   <button data-tab="design" title="Your own lyrics / Bible designs"><i class="bi bi-palette"></i><span>Designs</span></button>
   <div class="side-gap"></div>
+  <button data-tab="screens" title="The displays connected to this computer: which ones show the service"><i class="bi bi-display"></i><span>Screens</span></button>
   <button data-tab="settings" title="Settings"><i class="bi bi-gear"></i><span>Settings</span></button>
 </nav>
 
@@ -85,7 +89,7 @@
         </div>
       </div>
       <div class="rundown" id="rdList"></div>
-      <p class="hint">Plan the service once: set something up in Preview (a song, a verse, a slide, an announcement, a lower third, a background), then <b>Add Preview as a cue</b>. During the service: <b>Next</b> puts the next cue in Preview, <b>Go</b> (or <kbd>Enter</kbd>) takes it out. Click a cue for Preview, ▶ to send it out now. Drag cues to reorder; double-click the name to rename.</p>
+      <p class="hint">Plan the service once: set something up in Preview (a song, a verse, a slide, an announcement, a lower third, a background), then <b>Add Preview as a cue</b>. During the service: <b>Next</b> puts the next cue in Preview, <b>Go</b> (or <kbd>Enter</kbd>) takes it out. Each cue, like the livestream rundown: <b>P</b> puts it in Preview, ▶ sends it out now, <b>H</b> takes it off; with more than one hall screen (Screens), the <i class="bi bi-display"></i> button picks which screens it goes to (all by default). Drag cues to reorder; double-click the name to rename.</p>
     </div>
 
     <div class="tab" id="t-lyrics">
@@ -111,8 +115,9 @@
           <div class="list" id="soList"></div>
           <div class="btn-row"><button class="btn btn-sm btn-outline-secondary" id="soNew"><i class="bi bi-plus-lg"></i> New song</button><button class="btn btn-sm btn-outline-secondary" id="soImport"><i class="bi bi-folder-plus"></i> Import a folder</button><button class="btn btn-sm btn-outline-secondary" id="soOpen" title="Open the songs folder"><i class="bi bi-folder2-open"></i></button></div>
           <h6 class="mt-3">Find online</h6>
-          <div class="input-group input-group-sm"><input id="olQ" class="form-control" placeholder="Song title (and artist)"><button class="btn btn-outline-secondary" id="olGo"><i class="bi bi-search"></i></button></div>
+          <div class="input-group input-group-sm"><input id="olQ" class="form-control" placeholder="Song title (and artist)"><button class="btn btn-outline-secondary" id="olGo" title="Search"><i class="bi bi-search"></i></button><button class="btn btn-outline-secondary" id="olClear" title="Clear the search and its results"><i class="bi bi-x-lg"></i></button><button class="btn btn-outline-secondary" id="olGoogle" title="Search Google for the lyrics in your web browser"><i class="bi bi-google"></i></button></div>
           <div class="list short" id="olList"></div>
+          <button class="btn btn-sm btn-outline-secondary mt-2" id="olPaste"><i class="bi bi-clipboard"></i> Paste lyrics</button> <span class="hint">copied from Google or any web page</span>
         </section>
         <section class="card-ish">
           <h6>Set list</h6>
@@ -191,6 +196,25 @@
         <label>Date <input id="anDate" class="form-control form-control-sm" placeholder="- = none"></label>
         <label>Place <input id="anPlace" class="form-control form-control-sm" placeholder="- = none"></label>
       </div>
+      <div class="d-flex gap-2 mt-2">
+        <button class="btn btn-sm btn-outline-secondary" id="anSave"><i class="bi bi-plus-lg"></i> Add to the announcement list</button>
+        <button class="btn btn-sm btn-outline-secondary" id="anNew"><i class="bi bi-file-earmark"></i> Empty form</button>
+      </div>
+      <h6 class="mt-3">Announcement list <span class="text-body-secondary" id="anCount"></span></h6>
+      <div class="list" id="anList"></div>
+      <button class="btn btn-sm btn-outline-secondary mt-2" id="anClear"><i class="bi bi-x-lg"></i> Clear the list</button>
+    </div>
+
+    <div class="tab" id="t-graphics">
+      <div class="pob" data-sec="graphics"></div>
+      <div class="scr-pick" id="scPick"></div>
+      <h6 class="mt-3" id="scTitle"></h6>
+      <div class="grid2" id="scFields"></div>
+      <div class="d-flex flex-wrap gap-2 mt-3">
+        <button class="btn btn-sm btn-outline-secondary" id="scRd"><i class="bi bi-list-check"></i> Add to rundown</button>
+        <button class="btn btn-sm btn-outline-secondary" id="scReset"><i class="bi bi-arrow-counterclockwise"></i> Back to the church's words</button>
+      </div>
+      <p class="hint mt-2">Change any words; they are kept for next time. An empty box hides that line. The QR code: pick a picture from Hall Media, or Add files to bring in a new one.</p>
     </div>
 
     <div class="tab" id="t-lt">
@@ -221,7 +245,7 @@
         <label>Size <input type="range" class="form-range" id="bugSize" min="4" max="30"></label>
         <label>See-through <input type="range" class="form-range" id="bugAlpha" min="20" max="100"></label>
       </div>
-      <p class="hint">Your own logo: put a PNG (see-through background is best) in Hall Media (Backgrounds › Open folder), Refresh there, then pick it here.</p>
+      <p class="hint">Your own logo: <button class="btn btn-sm btn-link p-0 align-baseline" data-add="Logos">Add a logo</button> (a PNG with a see-through background is best), then pick it above.</p>
       <h6 class="mt-3">Spinning logo</h6>
       <div class="pob" data-sec="spin"></div>
       <h6 class="mt-3">Play once, over everything</h6>
@@ -230,6 +254,10 @@
         <button class="btn btn-sm btn-outline-secondary" id="campGo"><i class="bi bi-play-circle"></i> Camp reveal <kbd class="camp">C</kbd></button>
         <button class="btn btn-sm btn-outline-secondary" id="wipeGo"><i class="bi bi-arrow-right-square"></i> Wipe now</button>
       </div>
+      <h6 class="mt-3">Stingers <span class="text-body-secondary small">the move between backgrounds (and Wipe now)</span>
+        <button class="btn btn-sm btn-link" data-add="Stingers"><i class="bi bi-plus-lg"></i> Add a stinger video</button><button class="btn btn-sm btn-link" data-open="Stingers"><i class="bi bi-folder2-open"></i></button></h6>
+      <div class="stingers" id="stList"></div>
+      <p class="hint">Pick the one to use. <b>Try</b> plays it on the Preview monitor only. Your own: a video (WebM with a see-through background is best) in Hall Media › Stingers; the change happens halfway through it. <b>Default</b> puts the built-in one back.</p>
     </div>
 
     <div class="tab" id="t-bg">
@@ -240,12 +268,71 @@
         <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="vidOnce"><label class="form-check-label" for="vidOnce">Videos play once</label></div>
       </div>
       <h6>Hall Media <span class="text-body-secondary small">your own pictures and videos</span>
-        <button class="btn btn-sm btn-link" id="openMedia"><i class="bi bi-folder2-open"></i> Open folder</button><button class="btn btn-sm btn-link" id="refreshMedia"><i class="bi bi-arrow-clockwise"></i> Refresh</button></h6>
+        <button class="btn btn-sm btn-link" data-add="Backgrounds"><i class="bi bi-plus-lg"></i> Add files</button><button class="btn btn-sm btn-link" id="openMedia"><i class="bi bi-folder2-open"></i> Open folder</button><button class="btn btn-sm btn-link" id="refreshMedia"><i class="bi bi-arrow-clockwise"></i> Refresh</button></h6>
       <div class="tiles" id="mediaTiles"></div>
       <h6>Moving backgrounds</h6>
       <div class="tiles" id="motionTiles"></div>
       <h6>Backgrounds</h6>
       <div class="tiles" id="stillTiles"></div>
+    </div>
+
+    <div class="tab" id="t-video">
+      <div class="pob" data-sec="video"></div>
+      <div class="player" id="vpPlayer">
+        <div class="pl-now"><i class="bi bi-film"></i><div><b id="vpName">No video on the hall screen</b><small id="vpTime">0:00 / 0:00</small></div></div>
+        <input type="range" class="form-range pl-seek" id="vpSeek" min="0" max="1000" value="0" title="Move through the video">
+        <div class="pl-btns">
+          <button class="btn btn-sm btn-outline-secondary" id="vpRestart" title="From the start"><i class="bi bi-skip-start-fill"></i></button>
+          <button class="btn btn-sm btn-primary" id="vpPlay" title="Play / pause"><i class="bi bi-pause-fill"></i></button>
+          <button class="btn btn-sm btn-outline-secondary" id="vpNext" title="The next video of the list"><i class="bi bi-skip-end-fill"></i></button>
+          <button class="btn btn-sm btn-outline-secondary" id="vpLoop" title="Play again and again"><i class="bi bi-repeat"></i></button>
+          <button class="btn btn-sm btn-outline-secondary" id="vpMute" title="Sound on / off"><i class="bi bi-volume-up-fill"></i></button>
+          <input type="range" class="form-range pl-vol" id="vpVol" min="0" max="100" title="Volume">
+        </div>
+      </div>
+      <div class="cols2">
+        <div>
+          <h6>Videos <span class="text-body-secondary" id="vdCount"></span>
+            <button class="btn btn-sm btn-link" data-add="Videos"><i class="bi bi-plus-lg"></i> Add videos</button><button class="btn btn-sm btn-link" data-open="Videos"><i class="bi bi-folder2-open"></i></button><button class="btn btn-sm btn-link" data-refresh><i class="bi bi-arrow-clockwise"></i></button></h6>
+          <div class="list" id="vdList"></div>
+        </div>
+        <div>
+          <h6>Video set list <div class="form-check form-switch d-inline-block ms-2 m-0 small"><input class="form-check-input" type="checkbox" id="vdAuto"><label class="form-check-label" for="vdAuto">Play the list in order</label></div></h6>
+          <div class="list" id="vdSet"></div>
+          <button class="btn btn-sm btn-outline-secondary mt-2" id="vdClear"><i class="bi bi-x-lg"></i> Clear the set list</button>
+        </div>
+      </div>
+      <p class="hint">Click a video for Preview, then <b>Out</b> (or <kbd>Enter</kbd>). It plays as the hall background, so lyrics and verses can go on top. Videos play on the hall screen with sound when sound is on.</p>
+    </div>
+
+    <div class="tab" id="t-music">
+      <div class="pob" data-sec="music"></div>
+      <div class="player" id="mpPlayer">
+        <div class="pl-now"><i class="bi bi-music-note-list"></i><div><b id="mpName">Nothing playing</b><small id="mpTime">0:00 / 0:00</small></div></div>
+        <input type="range" class="form-range pl-seek" id="mpSeek" min="0" max="1000" value="0" title="Move through the song">
+        <div class="pl-btns">
+          <button class="btn btn-sm btn-outline-secondary" id="mpPrev" title="The previous song of the list"><i class="bi bi-skip-start-fill"></i></button>
+          <button class="btn btn-sm btn-primary" id="mpPlay" title="Play / pause"><i class="bi bi-play-fill"></i></button>
+          <button class="btn btn-sm btn-outline-secondary" id="mpNext" title="The next song of the list"><i class="bi bi-skip-end-fill"></i></button>
+          <button class="btn btn-sm btn-outline-secondary" id="mpFade" title="Fade out and stop"><i class="bi bi-volume-down"></i> Fade out</button>
+          <button class="btn btn-sm btn-outline-secondary" id="mpLoop" title="Play this song again and again"><i class="bi bi-repeat-1"></i></button>
+          <input type="range" class="form-range pl-vol" id="mpVol" min="0" max="100" title="Volume">
+        </div>
+      </div>
+      <div class="cols2">
+        <div>
+          <h6>Music <span class="text-body-secondary" id="muCount"></span>
+            <button class="btn btn-sm btn-link" data-add="Music"><i class="bi bi-plus-lg"></i> Add music</button><button class="btn btn-sm btn-link" data-open="Music"><i class="bi bi-folder2-open"></i></button><button class="btn btn-sm btn-link" data-refresh><i class="bi bi-arrow-clockwise"></i></button></h6>
+          <input id="muFind" class="form-control form-control-sm" placeholder="Find">
+          <div class="list" id="muList"></div>
+        </div>
+        <div>
+          <h6>Music set list <div class="form-check form-switch d-inline-block ms-2 m-0 small"><input class="form-check-input" type="checkbox" id="muAuto"><label class="form-check-label" for="muAuto">Play the list in order</label></div></h6>
+          <div class="list" id="muSet"></div>
+          <button class="btn btn-sm btn-outline-secondary mt-2" id="muClear"><i class="bi bi-x-lg"></i> Clear the set list</button>
+        </div>
+      </div>
+      <p class="hint">Click a song to get it ready (Preview), then <b>Out</b> or <kbd>Enter</kbd> plays it. <b>Hide</b> fades it out. Music plays through this computer's sound (the hall's speakers when they are connected to it).</p>
     </div>
 
     <div class="tab" id="t-design">
@@ -294,6 +381,12 @@
       </div>
     </div>
 
+    <div class="tab" id="t-screens">
+      <h6>Displays connected to this computer</h6>
+      <div class="scr-list" id="scrList"></div>
+      <p class="hint mt-2">Screen 1 is the main hall screen (choose its display at the top right). Switch on any other display to use it as another hall screen, and give it a name (Side TV, Lobby, Stage monitor...). Every screen shows the same, unless a rundown cue is set to some screens only (the <i class="bi bi-display"></i> button on the cue): the others then stay on what they showed.</p>
+    </div>
+
     <div class="tab" id="t-settings">
       <h6>Lyrics and Bible programs</h6>
       <div class="grid2">
@@ -318,7 +411,7 @@
       <div class="keys">
         <span><kbd>Enter</kbd> Take</span><span><kbd>Space</kbd> words</span><span><kbd>Esc</kbd> clear</span><span><kbd>L</kbd> lyrics</span><span><kbd>B</kbd> Bible</span>
         <span><kbd>P</kbd> slides</span><span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> next / back</span><span><kbd>A</kbd> last of L/B</span><span><kbd>1</kbd>-<kbd>9</kbd> background</span><span><kbd>0</kbd> black</span>
-        <span><kbd>F1</kbd>-<kbd>F4</kbd> overlay 1-4 in / out</span><span><kbd>T</kbd> ticker</span><span><kbd>N</kbd> Up Next</span><span><kbd>O</kbd> opener</span><span class="camp"><kbd>C</kbd> camp</span><span><kbd>R</kbd> spin</span><span><kbd>S</kbd> wipe on/off</span><span><kbd>F</kbd> full screen</span>
+        <span><kbd>F1</kbd>-<kbd>F8</kbd> overlay 1-8 in / out</span><span><kbd>T</kbd> ticker</span><span><kbd>N</kbd> Up Next</span><span><kbd>O</kbd> opener</span><span class="camp"><kbd>C</kbd> camp</span><span><kbd>R</kbd> spin</span><span><kbd>S</kbd> wipe on/off</span><span><kbd>F</kbd> full screen</span>
       </div>
     </div>
   </main>

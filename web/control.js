@@ -34,13 +34,15 @@
   const what = m => !m ? '' : m.type === 'lyrics' ? 'Lyrics' + (APP.state.settings.lyrics !== 'ld' && APP.state.live ? ': ' + String(APP.state.live.song).split('/').pop() : '') + (m.layout === 'lt' ? ' (lower third)' : '')
     : m.type === 'bible' ? (m.follow ? 'Bible: follows BibleShow' : 'Bible: ' + (m.ref || '')) + (m.layout === 'lt' ? ' (lower third)' : '')
     : m.type === 'announce' ? 'Announcement: ' + ((m.fields || {}).headline || '')
+    : m.type === 'screen' ? 'Graphic: ' + (m.label || m.name)
     : m.type === 'slide' ? m.deck + ': slide ' + (m.index + 1) + ' of ' + m.count : m.type;
 
   // ---------- state to buttons
   let last = store.get('lastWords', 'lyrics');   // A: the last of Lyrics / Bible
   APP.onState(s => {
     $('#pvWhat').textContent = what(s.preview.main);
-    $('#pgWhat').textContent = [what(s.program.main), s.program.words === false ? '(words hidden)' : ''].filter(Boolean).join(' ');
+    const held1 = s.held && s.held['1'];   // Screen 1 kept on what it showed (a cue went to other screens only)
+    $('#pgWhat').textContent = [what((held1 || s.program).main), held1 ? '· other screens: ' + (what(s.program.main) || 'nothing') : '', s.program.words === false ? '(words hidden)' : ''].filter(Boolean).join(' ');
     $('#words').classList.toggle('off', s.program.words === false);
     $('#words').firstChild.textContent = s.program.words === false ? 'Words off' : 'Words on';
     $('#stinger').checked = !!s.settings.stinger;
@@ -54,9 +56,12 @@
   const toPreview = main => APP.change(s => { s.preview.main = main; });
   // Take: everything waiting in Preview goes out: the words / verse / slide, a new background, overlays
   const take = () => APP.change(s => {
-    s.program.main = clone(s.preview.main); s.program.words = true;
-    if (s.preview.bg) { s.program.bg = s.preview.bg; s.preview.bg = null; if (s.settings.stinger) s.fx = { kind: 'stinger', id: Date.now() }; }
+    s.program.main = liveMain(s.preview.main); s.program.words = true;
+    if (s.preview.bg) { s.program.bg = s.preview.bg; s.preview.bg = null; vstart(s, s.program.bg); if (s.settings.stinger) s.fx = { kind: 'stinger', id: Date.now() }; }
+    if (s.preview.music) { mstart(s, s.preview.music); s.preview.music = null; }
     s.preview.ov.forEach((o, i) => { if (o) { s.program.ov[i] = o; s.program.ovLast[i] = o; s.preview.ov[i] = null; } });
+    if (s.preview.to && s.preview.to.length) s.__to = { to: s.preview.to, all: scrIds() };   // a rundown cue for some screens only
+    s.preview.to = null;
   });
   const clearMain = () => APP.change(s => { s.program.main = null; });
   const words = () => APP.change(s => { s.program.words = s.program.words === false; });
@@ -162,7 +167,7 @@
       });
     }
     $$('#lyLines .ln').forEach(d => d.classList.toggle('live', +d.dataset.i === L.index));
-    const cur = $('#lyLines .ln.live'); if (cur) cur.scrollIntoView({ block: 'nearest' });
+    const cur = $('#lyLines .ln.live'); if (cur) { const box = $('#lyLines'), r = cur.getBoundingClientRect(), b = box.getBoundingClientRect(); if (r.top < b.top || r.bottom > b.bottom) box.scrollTo({ top: box.scrollTop + (r.top - b.top) - (b.height - r.height) / 2, behavior: 'smooth' }); }
   }
   // a line on the screen: lyrics go up on the hall screen if something else is there
   const goLine = i => APP.change(s => {
@@ -225,17 +230,64 @@
     let r; try { r = await (await fetch('/__lyrics/search?q=' + encodeURIComponent(q), { cache: 'no-store' })).json(); } catch (e) { r = { results: [], errors: ['the app did not answer'] }; }
     box.innerHTML = r.results.length ? '' : '<div class="empty">Nothing found' + (r.errors && r.errors.length ? ' (' + esc(r.errors.join(', ')) + ': is this computer on the internet?)' : '') + '.</div>';
     for (const it of r.results) {
-      const d = songRow(it.title + ' - ' + it.artist, '<small>' + esc(it.src) + '</small>');
-      d.onclick = async () => {
+      const d = songRow(it.title + ' - ' + it.artist, '<small>' + esc(it.src) + '</small>'
+        + '<button data-a="save" title="Save to My songs (edit it later)"><i class="bi bi-download"></i></button>'
+        + '<button data-a="set" title="Save to My songs and add to the set list"><i class="bi bi-plus-lg"></i></button>');
+      // the words of a result (lyrics.ovh gives them only when asked), cleaned, with the artist as the credit
+      const wordsOf = async () => {
         let words = it.lyrics;
-        if (!words) { const g = await (await fetch('/__lyrics/get?artist=' + encodeURIComponent(it.artist) + '&title=' + encodeURIComponent(it.title))).json(); if (g.error) { d.querySelector('small').textContent = g.error; return; } words = g.lyrics; }
-        edit('', '[ar:' + it.artist + ']\n\n' + words.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim() + '\n');
-        $('#edName').value = it.title; $('#edMsg').textContent = 'From ' + it.src + '. Check the words, add [Verse] / [Chorus] if you like, then Save.';
+        if (!words) { const g = await (await fetch('/__lyrics/get?artist=' + encodeURIComponent(it.artist) + '&title=' + encodeURIComponent(it.title))).json(); if (g.error) { d.querySelector('small').textContent = g.error; return null; } words = g.lyrics; }
+        return '[ar:' + it.artist + ']\n\n' + words.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+      };
+      d.onclick = async e => {
+        const a = (e.target.closest('button') || {}).dataset?.a;
+        const text = await wordsOf(); if (text == null) return;
+        if (!a) { edit('', text); $('#edName').value = it.title; $('#edMsg').textContent = 'From ' + it.src + '. Check the words, add [Verse] / [Chorus] if you like, then Save.'; return; }
+        // straight into My songs (a name already there gets " (2)"), and to the set list with +
+        const base = String(it.title || 'Song').replace(/[\/\\:*?"<>|]/g, '').trim() || 'Song';
+        let name = base, n = 2; while (songs.includes(name)) name = base + ' (' + n++ + ')';
+        const s = await APP.post('/__song', { name, old: '', text });
+        if (s.error) { toast(s.error, 'error'); return; }
+        await loadSongs();
+        if (a === 'set') APP.change(t => { if (!t.setlist.includes(s.name)) t.setlist.push(s.name); });
+        toast((a === 'set' ? 'Saved and added to the set list: ' : 'Saved to My songs: ') + s.name);
       };
       box.appendChild(d);
     }
   }
   $('#olGo').onclick = online;
+  $('#olClear').onclick = () => { $('#olQ').value = ''; $('#olList').innerHTML = ''; $('#olQ').focus(); };
+  // Google: the browser opens on a Google search for "<title> lyrics"; Paste lyrics then saves what was copied
+  $('#olGoogle').onclick = async () => {
+    const q = $('#olQ').value.trim(); if (!q) { $('#olQ').focus(); toast('Type the song title first', 'info'); return; }
+    const r = await APP.post('/__lyrics/google?q=' + encodeURIComponent(q));
+    if (r.error) toast(r.error, 'error'); else toast('Google is open in your web browser: copy the words, then Paste lyrics', 'info');
+  };
+  $('#olPaste').onclick = async () => {
+    const r = await Swal.fire({
+      title: 'Paste lyrics',
+      html: `<input id="pzName" class="form-control mb-2" placeholder="Song title (for example 214 - We Have This Hope)" value="${esc($('#olQ').value.trim())}">
+        <input id="pzArt" class="form-control mb-2" placeholder="Artist / author (optional)">
+        <textarea id="pzText" class="form-control" rows="10" placeholder="Paste the words here. A blank line starts a new slide."></textarea>`,
+      showDenyButton: true, showCancelButton: true, confirmButtonText: 'Save', denyButtonText: 'Save + set list', width: 640,
+      didOpen: () => { (navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText() : Promise.reject()).then(t => { if (t && !$('#pzText').value) $('#pzText').value = t; }).catch(() => {}); $('#pzText').focus(); },
+      preConfirm: () => pzRead(), preDeny: () => pzRead(),
+    });
+    if (!r.value) return;
+    const v = r.value, base = v.name.replace(/[\/\\:*?"<>|]/g, '').trim();
+    let name = base, n = 2; while (songs.includes(name)) name = base + ' (' + n++ + ')';
+    const s = await APP.post('/__song', { name, old: '', text: (v.artist ? '[ar:' + v.artist + ']\n\n' : '') + v.text.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim() + '\n' });
+    if (s.error) { toast(s.error, 'error'); return; }
+    await loadSongs();
+    if (r.isDenied) APP.change(t => { if (!t.setlist.includes(s.name)) t.setlist.push(s.name); });
+    toast((r.isDenied ? 'Saved and added to the set list: ' : 'Saved to My songs: ') + s.name);
+  };
+  function pzRead() {
+    const name = $('#pzName').value.trim(), text = $('#pzText').value.trim();
+    if (!name) { Swal.showValidationMessage('Give the song a title'); return false; }
+    if (!text) { Swal.showValidationMessage('Paste the words'); return false; }
+    return { name, artist: $('#pzArt').value.trim(), text };
+  }
   $('#olQ').onkeydown = e => { if (e.key === 'Enter') online(); };
   APP.onState(s => {
     $('#lySrc').value = s.settings.lyrics === 'ld' ? 'ld' : 'app';
@@ -379,7 +431,7 @@
     const it = s.preview.ov[i] || s.program.ovLast[i]; if (!it) return;
     s.program.ov[i] = it; s.program.ovLast[i] = it; s.preview.ov[i] = null;
   });
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 8; i++) {
     const d = document.createElement('div'); d.className = 'ov'; d.dataset.i = i;
     d.innerHTML = `<button class="num" title="Overlay ${i + 1} in / out (F${i + 1})">${i + 1}</button><div class="txt"><b>Overlay ${i + 1}</b><small></small></div><span class="pv"></span><button class="x" title="Take it out of Preview" style="display:none"><i class="bi bi-x-lg"></i></button>`;
     d.querySelector('.num').onclick = () => ovToggle(i);
@@ -401,22 +453,25 @@
   $('#vidSound').checked = store.get('vidSound', false); $('#vidSound').onchange = () => store.set('vidSound', $('#vidSound').checked);
   $('#vidOnce').checked = store.get('vidOnce', false); $('#vidOnce').onchange = () => store.set('vidOnce', $('#vidOnce').checked);
   $('#stinger').onchange = () => APP.change(s => { s.settings.stinger = $('#stinger').checked; });
-  let bgs = [];
+  let bgs = [], allMedia = [], churchBgs = [];
   // a background waits in Preview (it shows behind Preview's words) until Out / Take; Black (0) goes out at once
   const bgPreview = b => APP.change(s => { if (b.kind === 'video') { b.sound = $('#vidSound').checked; b.loop = !$('#vidOnce').checked; } s.preview.bg = b; });
   const setBg = (b, wipe) => APP.change(s => {
     if (b.kind === 'video') { b.sound = $('#vidSound').checked; b.loop = !$('#vidOnce').checked; }
     s.program.bg = b;
+    vstart(s, b);
     if (wipe !== false && s.settings.stinger) s.fx = { kind: 'stinger', id: Date.now() };
   });
   async function loadBgs() {
     const list = async dir => { try { const r = await fetch('/__list?dir=' + dir); return r.ok ? (await r.json()).items || [] : []; } catch (e) { return []; } };
     let media = [];
-    try { media = ((await (await fetch('/__media')).json()).items || []).filter(i => i.kind !== 'audio'); } catch (e) {}
+    try { allMedia = (await (await fetch('/__media', { cache: 'no-store' })).json()).items || []; } catch (e) { allMedia = []; }
+    media = allMedia.filter(i => i.kind !== 'audio' && !['Logos', 'Stingers'].includes(i.folder));
     const overlays = await list('overlays'), stills = (await list('backgrounds')).filter(n => /^BG - .*\.(png|jpg|jpeg|webp)$/i.test(n));
+    churchBgs = stills.map(f => f.replace(/^BG - |\.\w+$/g, ''));
     const motions = overlays.filter(n => /^MOTION - .*\.html$/i.test(n)).map(n => n.replace(/\.html$/i, ''));
     const thumbOf = name => { const s = stills.find(f => f.replace(/^BG - |\.\w+$/g, '') === name.replace(/^MOTION - /, '')); return s ? 'gfx/backgrounds/' + encodeURIComponent(s) : ''; };
-    const M = media.map(i => ({ b: { kind: i.kind, src: APP.media(i.name), name: i.name }, label: i.name, thumb: i.kind === 'image' ? APP.media(i.name) : '', video: i.kind === 'video' ? APP.media(i.name) : '' }));
+    const M = media.map(i => ({ b: { kind: i.kind, src: APP.media(i.name), name: i.name }, label: i.file || i.name, thumb: i.kind === 'image' ? APP.media(i.name) : '', video: i.kind === 'video' ? APP.media(i.name) : '' }));
     const O = motions.map(n => ({ b: { kind: 'motion', name: n }, label: n.replace(/^MOTION - /, ''), thumb: thumbOf(n) }));
     const S = stills.map(f => ({ b: { kind: 'image', src: 'gfx/backgrounds/' + encodeURIComponent(f), name: f }, label: f.replace(/^BG - |\.\w+$/g, ''), thumb: 'gfx/backgrounds/' + encodeURIComponent(f) }));
     bgs = [...M, ...O, ...S];
@@ -493,6 +548,7 @@
       sel.value = out.displays.some(d => d.name === cur) ? cur : '';
       $('#full').checked = out.output.full !== undefined ? !!out.output.full : out.displays.length > 1;
       $('#showOut').textContent = out.visible ? 'Hide output' : 'Show output';
+      document.dispatchEvent(new Event('displays'));
     } catch (e) {
       $('#display').innerHTML = '<option>(in the app only)</option>'; $('#display').disabled = true;
     }
@@ -502,6 +558,51 @@
   $('#full').onchange = () => setOut({ full: $('#full').checked, show: true });
   $('#showOut').onclick = () => setOut({ show: !out.visible });
   displays(); setInterval(displays, 5000);
+
+  // ---------- Screens: the displays on this computer. Screen 1 = the main Output (its display: top right); any other
+  // display can be switched on as another hall screen (output.json screens, server.rs place_extras: one window each)
+  function scrOut() { return (out && out.output) || {}; }
+  function scrMainDisplay() {
+    const D = out.displays || [], want = scrOut().display;
+    const d = D.find(x => want && x.name === want) || D.find(x => !x.main) || D[0];
+    return d ? d.name : '';
+  }
+  // every hall screen: [{ id, label }] (1 = the main one); the extra ones only while switched on
+  function scrAll() {
+    const o = scrOut();
+    return [{ id: '1', label: o.label || 'Main screen' }, ...(o.screens || []).filter(x => x.on).map(x => ({ id: String(x.id), label: x.label || 'Screen ' + x.id }))];
+  }
+  function scrIds() { return scrAll().map(x => x.id); }
+  function scrName(id) { const x = scrAll().find(y => y.id === String(id)); return x ? x.label : 'Screen ' + id; }
+  let scrKey = '';
+  function drawScreenList() {
+    const D = out.displays || [], o = scrOut(), list = o.screens || [], main = scrMainDisplay();
+    const key = JSON.stringify([D, o.screens, o.label, main]);
+    if (key === scrKey) return; scrKey = key;
+    const box = $('#scrList');
+    if (!D.length) { box.innerHTML = '<div class="empty">No displays found (this works in the app, not in a web browser).</div>'; return; }
+    box.innerHTML = '';
+    D.forEach((d, i) => {
+      const isMain = d.name === main, sc = list.find(x => x.display === d.name), on = isMain || !!(sc && sc.on);
+      const card = document.createElement('div'); card.className = 'scr-card' + (on ? ' on' : '');
+      card.innerHTML = `<i class="bi bi-display"></i><div class="scr-info"><b>${esc(d.name || 'Display ' + (i + 1))}</b><small>${d.w} × ${d.h}${d.main ? ' · this computer\'s main display' : ''}</small></div>`
+        + (isMain ? `<span class="badge text-bg-primary">Screen 1 · main hall screen</span>`
+          : `<div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" ${on ? 'checked' : ''} data-on title="Use this display as a hall screen"></div>`)
+        + `<input class="form-control form-control-sm" data-name placeholder="${isMain ? 'Main screen' : 'Name, e.g. Side TV'}" value="${esc(isMain ? (o.label || '') : (sc && sc.label) || '')}" ${on ? '' : 'disabled'}>`;
+      const save = async (fn) => {
+        const L = clone(scrOut().screens || []);
+        let x = L.find(y => y.display === d.name);
+        if (!x) { x = { id: String(Math.max(1, ...L.map(y => +y.id || 1)) + 1), display: d.name, label: '', on: false }; L.push(x); }
+        fn(x);
+        await setOut({ screens: L });
+      };
+      const sw = card.querySelector('[data-on]');
+      if (sw) sw.onchange = () => save(x => { x.on = sw.checked; if (sw.checked && !x.label) x.label = 'Screen ' + x.id; });
+      card.querySelector('[data-name]').onchange = e => isMain ? setOut({ label: e.target.value.trim() }) : save(x => { x.label = e.target.value.trim(); });
+      box.appendChild(card);
+    });
+  }
+  document.addEventListener('displays', () => { drawScreenList(); try { rdDrawn = ''; drawRundown(APP.state); } catch (e) {} });   // the rundown may not be ready yet
 
   // ---------- presentations: slide pictures (made by the app from PowerPoint / Keynote / PDF / a folder of pictures)
   let decks = [], deck = store.get('deck', '');
@@ -580,28 +681,30 @@
     const first = $('#kjList .it'); if (first) { first.click(); return Promise.resolve(); }
     $('#kjQ').focus(); toast('Find a verse first', 'info'); return null;
   };
-  const MAIN = { lyrics: { pv: () => lyrics(), t: 'lyrics' }, bible: { pv: biblePreview, t: 'bible' }, pres: { pv: () => pres(), t: 'slide' }, announce: { pv: anPreview, t: 'announce' } };
+  const MAIN = { lyrics: { pv: () => lyrics(), t: 'lyrics' }, bible: { pv: biblePreview, t: 'bible' }, pres: { pv: () => pres(), t: 'slide' }, announce: { pv: anPreview, t: 'announce' }, graphics: { pv: () => scPreview(), t: 'screen' } };
   const isT = (m, t) => !!(m && m.type === t);
   const secOut = async sec => {
     const S = MAIN[sec];
     if (!isT(APP.state.preview.main, S.t)) { const r = S.pv(); if (!r) return; await r; }
     if (!isT(APP.state.preview.main, S.t)) return;
-    return APP.change(s => { s.program.main = clone(s.preview.main); s.program.words = true; });
+    return APP.change(s => { s.program.main = liveMain(s.preview.main); s.program.words = true; });
   };
   const secHide = sec => APP.change(s => { if (isT(s.program.main, MAIN[sec].t)) s.program.main = null; });
-  const bgOut = () => APP.change(s => { if (!s.preview.bg) return; s.program.bg = s.preview.bg; s.preview.bg = null; if (s.settings.stinger) s.fx = { kind: 'stinger', id: Date.now() }; });
+  const bgOut = () => APP.change(s => { if (!s.preview.bg) return; s.program.bg = s.preview.bg; s.preview.bg = null; vstart(s, s.program.bg); if (s.settings.stinger) s.fx = { kind: 'stinger', id: Date.now() }; });
   $$('.pob').forEach(p => {
     const sec = p.dataset.sec, ov = OVDEF[sec] != null;
     p.innerHTML = (sec === 'bg' ? '<span class="hint m-0 me-2">Click a background for Preview</span>' : '<button class="btn btn-sm btn-outline-primary" data-a="pv"><i class="bi bi-eye"></i> Preview</button>')
       + '<button class="btn btn-sm btn-danger" data-a="out"><i class="bi bi-play-fill"></i> Out</button>'
       + '<button class="btn btn-sm btn-outline-secondary" data-a="hide"><i class="bi bi-eye-slash"></i> ' + (sec === 'bg' ? 'Black' : 'Hide') + '</button>'
-      + (ov ? `<div class="input-group input-group-sm w-auto ms-2"><span class="input-group-text">on overlay</span><select class="form-select form-select-sm ovsel">${[1, 2, 3, 4].map(n => `<option ${n === ovCh(sec) ? 'selected' : ''}>${n}</option>`).join('')}</select></div>` : '')
+      + (ov ? `<div class="input-group input-group-sm w-auto ms-2"><span class="input-group-text">on overlay</span><select class="form-select form-select-sm ovsel">${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option ${n === ovCh(sec) ? 'selected' : ''}>${n}</option>`).join('')}</select></div>` : '')
       + '<span class="st"></span>';
     const a = n => p.querySelector(`[data-a="${n}"]`);
     if (ov) {
       a('pv').onclick = () => ovPreview(sec); a('out').onclick = () => ovOut(sec); a('hide').onclick = () => ovHide(sec);
       p.querySelector('.ovsel').onchange = e => store.set('ov.' + sec, +e.target.value);
     } else if (sec === 'bg') { a('out').onclick = bgOut; a('hide').onclick = () => setBg({ kind: 'black' }); }
+    else if (sec === 'video') { a('pv').onclick = () => { if (vSel) vPick(vSel); else toast('Click a video first', 'info'); }; a('out').onclick = () => { if (APP.state.preview.bg && APP.state.preview.bg.kind === 'video') bgOut(); else if (vSel) vGo(vSel); }; a('hide').onclick = () => setBg({ kind: 'black' }); }
+    else if (sec === 'music') { a('pv').onclick = () => toast('Click a song: it is then ready in Preview', 'info'); a('out').onclick = () => { const s = APP.state; if (s.preview.music) mPlayNow(s.preview.music); else if (s.music && s.music.paused) $('#mpPlay').click(); }; a('hide').onclick = () => mFade(); }
     else { a('pv').onclick = () => MAIN[sec].pv(); a('out').onclick = () => secOut(sec); a('hide').onclick = () => secHide(sec); }
   });
   APP.onState(s => $$('.pob').forEach(p => {
@@ -609,9 +712,11 @@
     let on, pv;
     if (OVDEF[sec] != null) { on = s.program.ov.some(o => o && o.kind === sec); pv = s.preview.ov.some(o => o && o.kind === sec); }
     else if (sec === 'bg') { on = false; pv = !!s.preview.bg; }
+    else if (sec === 'video') { on = !!vLive(s); pv = !!(s.preview.bg && s.preview.bg.kind === 'video'); }
+    else if (sec === 'music') { on = !!(s.music && !s.music.paused); pv = !!s.preview.music; }
     else { on = isT(s.program.main, MAIN[sec].t); pv = isT(s.preview.main, MAIN[sec].t); }
     st.className = 'st' + (on ? ' on' : pv ? ' pv' : '');
-    st.textContent = on ? 'On the hall screen' : pv ? 'In Preview' : '';
+    st.textContent = on ? (sec === 'music' ? 'Playing' : 'On the hall screen') : pv ? (sec === 'music' ? 'Ready' : 'In Preview') : '';
   }));
 
   // ---------- logo bug: the church's, or the operator's own picture; corner, size, see-through
@@ -620,7 +725,7 @@
   $('#bugPos').onchange = () => bugSet(b => { b.pos = $('#bugPos').value; });
   $('#bugSize').oninput = () => bugSet(b => { b.size = +$('#bugSize').value; });
   $('#bugAlpha').oninput = () => bugSet(b => { b.alpha = +$('#bugAlpha').value; });
-  const pics = () => bgs.filter(x => x.b.kind === 'image');
+  const pics = () => [...allMedia.filter(i => i.folder === 'Logos' && i.kind === 'image').map(i => ({ b: { src: APP.media(i.name) }, label: 'Logo: ' + i.file })), ...bgs.filter(x => x.b.kind === 'image')];
   document.addEventListener('bgs', () => {
     const cur = APP.state.settings.bug.src || '';
     $('#bugSrc').innerHTML = '<option value="">The church\'s logo bug</option>' + pics().map(x => `<option value="${esc(x.b.src)}">${esc(x.label)}</option>`).join('');
@@ -660,16 +765,16 @@
   APP.onState(s => { $('#lyAutoBox').style.display = s.settings.lyrics === 'ld' ? 'none' : ''; });
 
   // ---------- program rundown: cues made from Preview; Next = the next cue to Preview, Go = Take
-  const rdIcon = c => { const m = c.main; return m ? ({ lyrics: 'music-note-beamed', bible: 'book', slide: 'easel2', announce: 'megaphone' })[m.type] || 'collection-play'
+  const rdIcon = c => { const m = c.main; if (!m && c.music) return 'music-note-list'; if (!m && c.bg && c.bg.kind === 'video') return 'film'; return m ? ({ lyrics: 'music-note-beamed', bible: 'book', slide: 'easel2', announce: 'megaphone', screen: 'window-fullscreen' })[m.type] || 'collection-play'
     : (c.ov || []).some(Boolean) ? ({ lt: 'person-badge', ticker: 'newspaper', bug: 'stars', spin: 'stars' })[(c.ov || []).find(Boolean).kind] : c.bg ? 'image' : 'dot'; };
-  const rdDesc = c => [c.main ? what(c.main) : '', ...(c.ov || []).map((o, i) => o ? 'Overlay ' + (i + 1) + ': ' + OVNAME[o.kind] : '').filter(Boolean), c.bg ? 'Background: ' + (c.bg.name || c.bg.kind) : ''].filter(Boolean).join(' · ');
+  const rdDesc = c => [c.main ? what(c.main) : '', ...(c.ov || []).map((o, i) => o ? 'Overlay ' + (i + 1) + ': ' + OVNAME[o.kind] : '').filter(Boolean), c.music ? 'Music: ' + c.music.name : '', c.bg ? 'Background: ' + (c.bg.name || c.bg.kind) : ''].filter(Boolean).join(' · ');
   let rdAt = store.get('rdAt', -1), rdLive = store.get('rdLive', -1);
   async function rdCue(i) {
     const R = APP.state.rundown, it = R[i]; if (!it || it.head) return;
     rdAt = i; store.set('rdAt', i);
     const c = it.cue;
     if (c.song && APP.state.settings.lyrics !== 'ld' && (!APP.state.live || APP.state.live.song !== c.song)) await openSong(c.song);
-    await APP.change(s => { if (c.main) s.preview.main = clone(c.main); if (c.bg) s.preview.bg = clone(c.bg); (c.ov || []).forEach((o, j) => { if (o) s.preview.ov[j] = clone(o); }); });
+    await APP.change(s => { s.preview.to = it.to && it.to.length ? clone(it.to) : null; if (c.main) s.preview.main = clone(c.main); if (c.bg) s.preview.bg = clone(c.bg); if (c.music) s.preview.music = clone(c.music); (c.ov || []).forEach((o, j) => { if (o) s.preview.ov[j] = clone(o); }); });
     drawRundown(APP.state);
   }
   const rdNext = () => { const R = APP.state.rundown; let i = rdAt; do { i++; } while (i < R.length && R[i].head); if (i < R.length) rdCue(i); else toast('That was the last cue', 'info'); };
@@ -677,8 +782,8 @@
   $('#rdNext').onclick = rdNext;
   $('#rdGo').onclick = rdGo;
   $('#rdAdd').onclick = async () => {
-    const s = APP.state, c = { main: clone(s.preview.main), bg: clone(s.preview.bg), ov: clone(s.preview.ov) };
-    if (!c.main && !c.bg && !c.ov.some(Boolean)) { Swal.fire({ icon: 'info', title: 'Preview is empty', text: 'Set something up in Preview first (a song, a verse, a slide, a lower third...), then add it.' }); return; }
+    const s = APP.state, c = { main: clone(s.preview.main), bg: clone(s.preview.bg), ov: clone(s.preview.ov), music: clone(s.preview.music) };
+    if (!c.main && !c.bg && !c.music && !c.ov.some(Boolean)) { Swal.fire({ icon: 'info', title: 'Preview is empty', text: 'Set something up in Preview first (a song, a verse, a slide, a lower third...), then add it.' }); return; }
     if (c.main && c.main.type === 'lyrics' && s.settings.lyrics !== 'ld' && s.live) c.song = s.live.song;
     const label = await askText('Name of this cue', (c.song ? c.song : rdDesc(c)).slice(0, 80)); if (label == null) return;
     APP.change(t => { t.rundown.push({ id: Date.now(), label: label || rdDesc(c), cue: c }); });
@@ -691,26 +796,66 @@
   function rdBible(it) { rdPush([bibleCue(it)]); toast('Added to the rundown: ' + it.ref); }
   $('#rdSets').onclick = () => {
     const s = APP.state, a = (s.setlist || []).map(songCue), b = (s.bibleList || []).map(bibleCue);
-    if (!a.length && !b.length) { Swal.fire({ icon: 'info', title: 'The set lists are empty', text: 'Add songs (Lyrics) and scriptures (Bible) to their set lists first.' }); return; }
-    rdPush([...(a.length ? [{ label: 'Songs', head: true, cue: {} }] : []), ...a, ...(b.length ? [{ label: 'Scriptures', head: true, cue: {} }] : []), ...b]);
-    toast('Added ' + a.length + ' songs and ' + b.length + ' scriptures');
+    const c = (s.annList || []).map(f => ({ label: anLabel(f), cue: { main: anMain(f) } })), v = (s.videoList || []).map(x => ({ label: x.name, cue: { bg: vBg(x) } })), m = (s.musicList || []).map(x => ({ label: x.name, cue: { music: x } }));
+    const head = (L, t) => L.length ? [{ label: t, head: true, cue: {} }, ...L] : [];
+    if (!a.length && !b.length && !c.length && !v.length && !m.length) { Swal.fire({ icon: 'info', title: 'The set lists are empty', text: 'Add songs, scriptures, announcements, videos or music to their set lists first.' }); return; }
+    rdPush([...head(a, 'Songs'), ...head(b, 'Scriptures'), ...head(c, 'Announcements'), ...head(v, 'Videos'), ...head(m, 'Music')]);
+    toast('Added the set lists to the rundown');
   };
   $('#rdNote').onclick = async () => { const label = await askText('Heading', 'Opening'); if (label) APP.change(t => { t.rundown.push({ id: Date.now(), label, head: true, cue: {} }); }); };
   $('#rdClear').onclick = async () => { if (await ask('Clear the rundown?', 'Every cue is taken out.', 'Clear')) { rdAt = rdLive = -1; store.set('rdAt', -1); store.set('rdLive', -1); APP.change(t => { t.rundown = []; }); } };
   let rdDrawn = '', rdDrag = null;
+  function rdBtns(it) {
+    const multi = scrAll().length > 1, to = (it.to || []).filter(id => scrIds().includes(id));
+    return '<button data-a="pv" class="rd-p" title="To Preview">P</button><button data-a="go" class="rd-go" title="Out now"><i class="bi bi-play-fill"></i></button><button data-a="hide" class="rd-h" title="Take it off the screen">H</button>'
+      + (multi ? `<button data-a="to" class="rd-to${to.length ? ' some' : ''}" title="Which screens: ${esc(to.length ? to.map(scrName).join(', ') : 'all screens')}"><i class="bi bi-display"></i> ${esc(to.length ? to.map(scrName).join(', ') : 'All')}</button>` : '');
+  }
+  // H: what this cue put out comes off (only on its own screens; the others stay as they are)
+  function rdHide(i) {
+    const it = APP.state.rundown[i]; if (!it || !it.cue) return;
+    const c = it.cue, to = (it.to || []).filter(id => scrIds().includes(id));
+    if (c.music && APP.state.music && APP.state.music.name === c.music.name) mFade();
+    return APP.change(s => {
+      if (c.main && s.program.main && s.program.main.type === c.main.type) s.program.main = null;
+      (c.ov || []).forEach((o, j) => { if (o && s.program.ov[j] && s.program.ov[j].kind === o.kind) s.program.ov[j] = null; });
+      if (c.bg && s.program.bg && (s.program.bg.src || s.program.bg.name) === (c.bg.src || c.bg.name)) { s.program.bg = { kind: 'black' }; s.vplay = null; }
+      if (to.length) s.__to = { to, all: scrIds() };
+    });
+  }
+  async function rdTo(i) {
+    const it = APP.state.rundown[i]; if (!it) return;
+    const cur = (it.to || []).filter(id => scrIds().includes(id));
+    const r = await Swal.fire({
+      title: 'Show this cue on', showCancelButton: true, confirmButtonText: 'OK',
+      html: `<div class="text-start"><label class="d-block mb-2"><input type="checkbox" id="toAll" ${cur.length ? '' : 'checked'}> <b>All screens</b></label>`
+        + scrAll().map(x => `<label class="d-block ms-3"><input type="checkbox" class="toOne" value="${esc(x.id)}" ${cur.includes(x.id) ? 'checked' : ''}> ${esc(x.label)}</label>`).join('') + '</div>',
+      didOpen: () => {
+        const all = document.getElementById('toAll'), ones = [...document.querySelectorAll('.toOne')];
+        all.onchange = () => { if (all.checked) ones.forEach(o => { o.checked = false; }); };
+        ones.forEach(o => o.onchange = () => { all.checked = !ones.some(x => x.checked); });
+      },
+      preConfirm: () => [...document.querySelectorAll('.toOne')].filter(o => o.checked).map(o => o.value),
+    });
+    if (!r.isConfirmed) return;
+    const to = r.value.length === scrAll().length ? [] : r.value;
+    APP.change(t => { if (t.rundown[i]) { if (to.length) t.rundown[i].to = to; else delete t.rundown[i].to; } if (rdAt === i) t.preview.to = to.length ? to : null; });
+  }
   function drawRundown(s) {
-    const R = s.rundown || [], key = JSON.stringify(R.map(x => [x.id, x.label])) + rdAt + '|' + rdLive;
+    const R = s.rundown || [], key = JSON.stringify(R.map(x => [x.id, x.label, x.to || 0])) + rdAt + '|' + rdLive + '|' + JSON.stringify(scrAll());
     if (key === rdDrawn) return; rdDrawn = key;
     const box = $('#rdList'); box.innerHTML = R.length ? '' : '<div class="empty">No cues yet. Set something up in Preview, then <b>Add Preview as a cue</b>.</div>';
     let n = 0;
     R.forEach((it, i) => {
       const d = document.createElement('div'); d.className = 'rd' + (it.head ? ' head' : '') + (i === rdAt ? ' pv' : '') + (i === rdLive ? ' pg' : ''); d.draggable = true;
       d.innerHTML = `<span class="n">${it.head ? '' : ++n}</span><i class="ic bi bi-${it.head ? 'bookmark' : rdIcon(it.cue)}"></i><div class="nm"><b>${esc(it.label)}</b>${it.head ? '' : `<small>${esc(rdDesc(it.cue))}</small>`}</div>`
-        + `<div class="act">${it.head ? '' : '<button data-a="go" title="Out now"><i class="bi bi-play-fill"></i></button>'}<button data-a="up" title="Up"><i class="bi bi-arrow-up"></i></button><button data-a="down" title="Down"><i class="bi bi-arrow-down"></i></button><button data-a="x" title="Take out"><i class="bi bi-x-lg"></i></button></div>`;
+        + `<div class="act">${it.head ? '' : rdBtns(it)}<button data-a="up" title="Up"><i class="bi bi-arrow-up"></i></button><button data-a="down" title="Down"><i class="bi bi-arrow-down"></i></button><button data-a="x" title="Take out"><i class="bi bi-x-lg"></i></button></div>`;
       d.onclick = async e => {
         const b = e.target.closest('button'), a = b && b.dataset.a;
         if (!a) return rdCue(i);
+        if (a === 'pv') return rdCue(i);
         if (a === 'go') { await rdCue(i); return rdGo(); }
+        if (a === 'hide') return rdHide(i);
+        if (a === 'to') return rdTo(i);
         APP.change(t => { const L = t.rundown, j = a === 'up' ? i - 1 : i + 1; if (a === 'x') L.splice(i, 1); else if (j >= 0 && j < L.length) [L[i], L[j]] = [L[j], L[i]]; });
       };
       d.querySelector('.nm b').ondblclick = async e => { e.stopPropagation(); const v = await askText('Rename', it.label); if (v) APP.change(t => { t.rundown[i].label = v; }); };
@@ -785,6 +930,299 @@
   APP.onState(dsFields);
   dsBgOptions(); dsFrame();
 
+  // ---------- Hall Media buttons anywhere: Add files (copied into Backgrounds / Logos / Music / Videos / Stingers), Open, Refresh
+  $$('[data-add]').forEach(b => b.onclick = async () => {
+    const r = await APP.post('/__media/add?to=' + b.dataset.add);
+    if (r && r.added && r.added.length) { toast(r.added.length === 1 ? 'Added ' + r.added[0].split('/').pop() : 'Added ' + r.added.length + ' files'); await loadBgs(); }
+  });
+  $$('[data-open]').forEach(b => b.onclick = () => APP.post('/__media/open?sub=' + b.dataset.open));
+  $$('[data-refresh]').forEach(b => b.onclick = () => loadBgs());
+  const fmt = t => { t = Math.max(0, Math.floor(t || 0)); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = String(t % 60).padStart(2, '0'); return h ? h + ':' + String(m).padStart(2, '0') + ':' + s : m + ':' + s; };
+  function at(p) { return !p ? 0 : p.paused ? p.pos : p.pos + (Date.now() - p.at) / 1000; }   // where a player is now (seconds)
+  // a list with ↑ ↓ ×, the rundown button and a click
+  function setRows(box, items, label, onClick, onRd, key, empty) {
+    box.innerHTML = items.length ? '' : `<div class="empty">${empty}</div>`;
+    items.forEach((it, i) => {
+      const d = document.createElement('div'); d.className = 'it'; d.title = label(it);
+      d.innerHTML = `<span>${i + 1}. ${esc(label(it))}</span><button data-a="rd" title="Add to the rundown"><i class="bi bi-list-ol"></i></button><button data-a="up" title="Up">↑</button><button data-a="down" title="Down">↓</button><button data-a="x" title="Take out">×</button>`;
+      d.onclick = e => {
+        const a = (e.target.closest('button') || {}).dataset?.a;
+        if (a === 'rd') return onRd(it);
+        if (!a) return onClick(it, d);
+        APP.change(t => { const L = t[key], j = a === 'up' ? i - 1 : i + 1; if (a === 'x') L.splice(i, 1); else if (j >= 0 && j < L.length) [L[i], L[j]] = [L[j], L[i]]; });
+      };
+      box.appendChild(d);
+    });
+  }
+  const mediaRow = (it, add) => { const d = document.createElement('div'); d.className = 'it'; d.title = it.name; d.innerHTML = `<span>${esc(it.name)}</span><button data-a="rd" title="Add to the rundown"><i class="bi bi-list-ol"></i></button><button data-a="set" title="Add to the set list">+</button>`; return d; };
+
+  // ---------- videos: played as the hall background (state.vplay: the program video's play / pause / time / sound)
+  const vItems = () => allMedia.filter(i => i.kind === 'video' && i.folder !== 'Stingers').map(i => ({ name: i.file || i.name, src: APP.media(i.name) }));
+  const vBg = v => ({ kind: 'video', src: v.src, name: v.name, sound: $('#vidSound').checked, loop: !$('#vidOnce').checked });
+  function vstart(s, b) { if (b && b.kind === 'video') s.vplay = { src: b.src, name: b.name, paused: false, pos: 0, at: Date.now(), vol: s.vplay && s.vplay.vol != null ? s.vplay.vol : 1, muted: !b.sound, loop: b.loop !== false }; }
+  function vLive(s) { const p = s.vplay, b = s.program.bg; return p && b && b.kind === 'video' && b.src === p.src ? p : null; }
+  const vSet = fn => APP.change(s => { const p = vLive(s); if (!p) return; const t = at(p); fn(p, t); });
+  let vSel = null, vDur = 0;
+  const vMeta = document.createElement('video'); vMeta.preload = 'metadata'; vMeta.muted = true;
+  vMeta.onloadedmetadata = () => { vDur = vMeta.duration || 0; };
+  const vPick = v => { vSel = v; bgPreview(vBg(v)); };
+  const vRd = v => { rdPush([{ label: v.name, cue: { bg: vBg(v) } }]); toast('Added to the rundown: ' + v.name); };
+  function drawVideos() {
+    const L = vItems(), box = $('#vdList');
+    $('#vdCount').textContent = L.length ? '(' + L.length + ')' : '';
+    box.innerHTML = L.length ? '' : '<div class="empty"><b>Add videos</b> (they are copied into Hall Media › Videos).</div>';
+    for (const v of L) { const d = mediaRow(v); d.onclick = e => { const a = (e.target.closest('button') || {}).dataset?.a; if (a === 'rd') return vRd(v); if (a === 'set') return APP.change(t => { t.videoList.push(v); }); vPick(v); }; box.appendChild(d); }
+  }
+  $('#vdAuto').checked = store.get('vdAuto', true); $('#vdAuto').onchange = () => store.set('vdAuto', $('#vdAuto').checked);
+  $('#vdClear').onclick = async () => { if (await ask('Clear the video set list?', 'The videos stay in Hall Media.', 'Clear')) APP.change(s => { s.videoList = []; }); };
+  const vNext = src => { const L = APP.state.videoList || [], i = L.findIndex(v => v.src === src); return L[i + 1] || null; };
+  const vGo = v => APP.change(s => { s.program.bg = vBg(v); vstart(s, s.program.bg); if (s.settings.stinger) s.fx = { kind: 'stinger', id: Date.now() }; });
+  $('#vpPlay').onclick = () => vSet((p, t) => { if (p.paused) { p.paused = false; p.at = Date.now(); if (vDur && t >= vDur - 0.3) p.pos = 0; } else { p.paused = true; p.pos = t; p.at = Date.now(); } });
+  $('#vpRestart').onclick = () => vSet(p => { p.pos = 0; p.at = Date.now(); });
+  $('#vpNext').onclick = () => { const p = vLive(APP.state), n = p && vNext(p.src); if (n) vGo(n); else toast('That was the last video of the set list', 'info'); };
+  $('#vpLoop').onclick = () => vSet((p, t) => { p.loop = !p.loop; p.pos = t; p.at = Date.now(); });
+  $('#vpMute').onclick = () => vSet(p => { p.muted = !p.muted; });
+  $('#vpVol').oninput = () => vSet(p => { p.vol = +$('#vpVol').value / 100; });
+  $('#vpSeek').onchange = () => vSet(p => { p.pos = +$('#vpSeek').value / 1000 * vDur; p.at = Date.now(); });
+  let vEnded = 0;
+  setInterval(() => {
+    const s = APP.state, p = vLive(s);
+    if (p && vMeta.dataset.src !== p.src) { vMeta.dataset.src = p.src; vDur = 0; vMeta.src = p.src; }
+    let t = at(p); if (p && p.loop && vDur) t %= vDur;
+    $('#vpName').textContent = p ? p.name : 'No video on the hall screen';
+    $('#vpTime').textContent = fmt(Math.min(t, vDur || t)) + ' / ' + fmt(vDur);
+    if (document.activeElement !== $('#vpSeek')) $('#vpSeek').value = vDur ? Math.min(1000, t / vDur * 1000) : 0;
+    $('#vpPlay').innerHTML = `<i class="bi bi-${p && !p.paused ? 'pause' : 'play'}-fill"></i>`;
+    $('#vpLoop').classList.toggle('active', !!(p && p.loop)); $('#vpMute').innerHTML = `<i class="bi bi-volume-${p && p.muted ? 'mute' : 'up'}-fill"></i>`;
+    if (document.activeElement !== $('#vpVol')) $('#vpVol').value = Math.round((p && p.vol != null ? p.vol : 1) * 100);
+    $$('#t-video .pl-btns button, #vpSeek, #vpVol').forEach(b => { b.disabled = !p; });
+    // the end of a video that does not repeat: the next of the set list, or it stays on its last picture
+    if (p && !p.paused && !p.loop && vDur && t >= vDur - 0.25 && vEnded !== p.at) {
+      vEnded = p.at;
+      const n = $('#vdAuto').checked && vNext(p.src);
+      if (n) vGo(n); else APP.change(x => { const q = vLive(x); if (q) { q.paused = true; q.pos = vDur; q.at = Date.now(); } });
+    }
+  }, 250);
+
+  // ---------- music: plays through this computer's sound; state.music = what plays (and from when), preview.music = ready
+  const au = new Audio(); au.preload = 'auto';
+  const mItems = () => allMedia.filter(i => i.kind === 'audio').map(i => ({ name: (i.file || i.name).replace(/\.\w+$/, ''), src: APP.media(i.name) }));
+  function mstart(s, m) { if (m) s.music = { src: m.src, name: m.name, paused: false, pos: 0, at: Date.now(), vol: s.music && s.music.vol != null ? s.music.vol : 0.8, loop: false }; }
+  const mSet = fn => APP.change(s => { const m = s.music; if (!m) return; fn(m, at(m)); });
+  let mFading = false;
+  const mFade = () => new Promise(done => {
+    if (!APP.state.music || au.paused) { APP.change(s => { s.music = null; }); return done(); }
+    mFading = true; const v0 = au.volume, t0 = Date.now();
+    const step = () => { const k = Math.min(1, (Date.now() - t0) / 2500); au.volume = v0 * (1 - k); if (k < 1) return requestAnimationFrame(step); mFading = false; APP.change(s => { s.music = null; }); done(); };
+    step();
+  });
+  const mCue = m => APP.change(s => { s.preview.music = m; });
+  const mRd = m => { rdPush([{ label: m.name, cue: { music: m } }]); toast('Added to the rundown: ' + m.name); };
+  const mPlayNow = m => APP.change(s => { mstart(s, m); s.preview.music = null; });
+  function drawMusic() {
+    const f = $('#muFind').value.trim().toLowerCase(), L = mItems(), box = $('#muList');
+    $('#muCount').textContent = L.length ? '(' + L.length + ')' : '';
+    box.innerHTML = L.length ? '' : '<div class="empty"><b>Add music</b> (it is copied into Hall Media › Music).</div>';
+    for (const m of L.filter(m => !f || m.name.toLowerCase().includes(f))) {
+      const d = mediaRow(m); d.classList.toggle('on', !!(APP.state.music && APP.state.music.src === m.src));
+      d.onclick = e => { const a = (e.target.closest('button') || {}).dataset?.a; if (a === 'rd') return mRd(m); if (a === 'set') return APP.change(t => { t.musicList.push(m); }); mCue(m); };
+      d.ondblclick = () => mPlayNow(m);
+      box.appendChild(d);
+    }
+  }
+  $('#muFind').oninput = drawMusic;
+  $('#muAuto').checked = store.get('muAuto', true); $('#muAuto').onchange = () => store.set('muAuto', $('#muAuto').checked);
+  $('#muClear').onclick = async () => { if (await ask('Clear the music set list?', 'The songs stay in Hall Media.', 'Clear')) APP.change(s => { s.musicList = []; }); };
+  const mStep = (src, n) => { const L = APP.state.musicList || [], i = L.findIndex(m => m.src === src); return i < 0 ? null : L[i + n] || null; };
+  $('#mpPlay').onclick = () => { if (!APP.state.music && APP.state.preview.music) return mPlayNow(APP.state.preview.music); mSet((m, t) => { if (m.paused) { m.paused = false; m.at = Date.now(); } else { m.paused = true; m.pos = t; m.at = Date.now(); } }); };
+  $('#mpNext').onclick = () => { const m = APP.state.music, n = m && mStep(m.src, 1); if (n) mPlayNow(n); };
+  $('#mpPrev').onclick = () => { const m = APP.state.music, n = m && mStep(m.src, -1); if (n) mPlayNow(n); else mSet(x => { x.pos = 0; x.at = Date.now(); }); };
+  $('#mpFade').onclick = mFade;
+  $('#mpLoop').onclick = () => mSet((m, t) => { m.loop = !m.loop; m.pos = t; m.at = Date.now(); });
+  $('#mpVol').oninput = () => mSet(m => { m.vol = +$('#mpVol').value / 100; });
+  $('#mpSeek').onchange = () => mSet(m => { m.pos = +$('#mpSeek').value / 1000 * (au.duration || 0); m.at = Date.now(); });
+  // the sound follows the state (so the rundown, Take and the buttons all work the same way)
+  function msync(s) {
+    const m = s.music;
+    if (!m) { if (!au.paused && !mFading) au.pause(); return; }
+    if (au.dataset.src !== m.src) { au.dataset.src = m.src; au.src = m.src; }
+    au.loop = !!m.loop;
+    if (!mFading) au.volume = Math.max(0, Math.min(1, m.vol == null ? 0.8 : m.vol));
+    let t = at(m); if (m.loop && au.duration) t %= au.duration;
+    if (au.readyState && Math.abs(au.currentTime - t) > 0.8) try { au.currentTime = t; } catch (e) {}
+    if (m.paused) au.pause(); else if (au.paused && !au.ended) au.play().catch(() => {});
+  }
+  au.onloadedmetadata = () => msync(APP.state);
+  au.onended = () => {
+    const m = APP.state.music; if (!m || m.loop) return;
+    const n = $('#muAuto').checked && mStep(m.src, 1);
+    if (n) mPlayNow(n); else APP.change(s => { s.music = null; });
+  };
+  setInterval(() => {
+    const m = APP.state.music, d = au.duration || 0, t = m ? au.currentTime : 0;
+    $('#mpName').textContent = m ? m.name : APP.state.preview.music ? 'Ready: ' + APP.state.preview.music.name : 'Nothing playing';
+    $('#mpTime').textContent = fmt(t) + ' / ' + fmt(m ? d : 0);
+    if (document.activeElement !== $('#mpSeek')) $('#mpSeek').value = m && d ? t / d * 1000 : 0;
+    $('#mpPlay').innerHTML = `<i class="bi bi-${m && !m.paused ? 'pause' : 'play'}-fill"></i>`;
+    $('#mpLoop').classList.toggle('active', !!(m && m.loop));
+    if (document.activeElement !== $('#mpVol')) $('#mpVol').value = Math.round((m && m.vol != null ? m.vol : 0.8) * 100);
+  }, 250);
+
+  // ---------- announcement list: prepared announcements (click = form + Preview)
+  const anRead = () => Object.fromEntries(Object.entries(anIds).map(([k, id]) => [k, $(id).value.trim()]));
+  const anFill = f => Object.entries(anIds).forEach(([k, id]) => { $(id).value = f[k] && f[k] !== '-' ? f[k] : ''; anSaved[k] = $(id).value; store.set('announce', anSaved); });
+  const anMain = f => ({ type: 'announce', fields: Object.fromEntries(Object.keys(anIds).map(k => [k, (f[k] || '').trim() || '-'])) });
+  const anLabel = f => f.headline || f.kicker || 'Announcement';
+  const anRd = f => { rdPush([{ label: anLabel(f), cue: { main: anMain(f) } }]); toast('Added to the rundown: ' + anLabel(f)); };
+  $('#anSave').onclick = () => { const f = anRead(); if (!f.headline && !f.body) { toast('Write a headline first', 'info'); return; } APP.change(s => { s.annList.push(f); }); toast('Added to the announcement list'); };
+  $('#anNew').onclick = () => { anFill({}); $('#anHead').focus(); };
+  $('#anClear').onclick = async () => { if (await ask('Clear the announcement list?', '', 'Clear')) APP.change(s => { s.annList = []; }); };
+
+  // ---------- stingers: 4 built in (the church's colours and logo), each can be the operator's own video; Try = Preview monitor
+  const ST = ['Panels', 'Circle', 'Curtain', 'Flash'];
+  const stVideos = () => allMedia.filter(i => i.folder === 'Stingers' && i.kind === 'video');
+  function drawStingers(s) {
+    const S = s.settings.st || { pick: 1, own: {} }, box = $('#stList'), vids = stVideos();
+    const logo = APP.brand.stLogo ? 'gfx/logo/' + encodeURIComponent(APP.brand.stLogo) : '';
+    const key = JSON.stringify([S, vids.map(v => v.name), logo]); if (box.dataset.key === key) return; box.dataset.key = key;
+    box.innerHTML = '';
+    ST.forEach((nm, i) => {
+      const n = i + 1, own = (S.own || {})[n] || '';
+      const d = document.createElement('div'); d.className = 'stg-card' + (S.pick === n ? ' on' : '');
+      d.innerHTML = `<div class="stg-thumb s${n}"><i></i><i></i><i></i><b style="background-image:url('${logo}')"></b></div>
+        <div class="form-check m-0"><input class="form-check-input" type="radio" name="stPick" id="stp${n}" ${S.pick === n ? 'checked' : ''}><label class="form-check-label" for="stp${n}"><b>${n}. ${own ? esc(own.split('/').pop()) : nm}</b></label></div>
+        <select class="form-select form-select-sm"><option value="">Built in: ${nm}</option>${vids.map(v => `<option value="${esc(v.name)}" ${v.name === own ? 'selected' : ''}>${esc(v.file)}</option>`).join('')}</select>
+        <div class="d-flex gap-1"><button class="btn btn-sm btn-outline-primary" data-a="try"><i class="bi bi-eye"></i> Try</button><button class="btn btn-sm btn-outline-secondary" data-a="def" ${own ? '' : 'disabled'}><i class="bi bi-arrow-counterclockwise"></i> Default</button></div>`;
+      d.querySelector('input').onchange = () => APP.change(t => { t.settings.st.pick = n; });
+      d.querySelector('select').onchange = e => APP.change(t => { t.settings.st.own = t.settings.st.own || {}; if (e.target.value) t.settings.st.own[n] = e.target.value; else delete t.settings.st.own[n]; });
+      d.querySelector('[data-a=try]').onclick = () => APP.change(t => { t.fx = { kind: 'stinger', n, id: Date.now(), view: 'preview' }; });
+      d.querySelector('[data-a=def]').onclick = () => APP.change(t => { if (t.settings.st.own) delete t.settings.st.own[n]; });
+      box.appendChild(d);
+    });
+  }
+
+  document.addEventListener('bgs', () => { drawVideos(); drawMusic(); drawStingers(APP.state); });
+  if (allMedia.length) { drawVideos(); drawMusic(); }
+  APP.onState(s => {
+    msync(s); drawStingers(s);
+    setRows($('#vdSet'), s.videoList || [], v => v.name, v => vPick(v), vRd, 'videoList', 'Add videos with + .');
+    setRows($('#muSet'), s.musicList || [], m => m.name, m => mCue(m), mRd, 'musicList', 'Add songs with + .');
+    setRows($('#anList'), s.annList || [], anLabel, f => { anFill(f); toPreview(anMain(f)); }, anRd, 'annList', 'Write an announcement above, then <b>Add to the announcement list</b>.');
+    $('#anCount').textContent = (s.annList || []).length ? '(' + s.annList.length + ')' : '';
+    $$('#vdSet .it').forEach((d, i) => d.classList.toggle('on', !!(vLive(s) && s.videoList[i] && s.videoList[i].src === s.vplay.src)));
+    $$('#muSet .it').forEach((d, i) => d.classList.toggle('on', !!(s.music && s.musicList[i] && s.musicList[i].src === s.music.src)));
+    $$('#muList .it').forEach(d => d.classList.toggle('pv', !!(s.preview.music && d.title === s.preview.music.name)));
+  });
+
+  // ---------- Graphics: the church's full-screen graphics (Welcome, Countdown, Offering...). Their own words are the
+  // defaults (read from the graphic); what the operator changes is kept in settings.gfx[graphic]. "" hides a line.
+  const SCREENS = [['FS - Welcome', 'Welcome', 'door-open'], ['FS - Countdown', 'Countdown', 'stopwatch'], ['FS - Offering', 'Offering', 'gift'],
+    ['FS - Prayer', 'Prayer', 'heart'], ['FS - Sermon', 'Sermon', 'mic'], ['FS - Be Right Back', 'Be right back', 'pause-circle'],
+    ['FS - Thank You', 'Thank you', 'emoji-smile'], ['FS - After Stream', 'After service', 'box-arrow-right']];
+  const SCLABEL = { kicker: 'Small line above', headline: 'Headline', title: 'Title', sub: 'Line under', subtitle: 'Line under', quote: 'Quote', qref: 'Quote reference',
+    lacct: 'Label: account name', acct: 'Account name', lbsb: 'Label: BSB', bsb: 'BSB', laccno: 'Label: account no.', accno: 'Account no.', lref: 'Label: reference', ref: 'Reference',
+    qrtext: 'Words under the QR code', qrsub: 'Second line under the QR code', qr: 'QR code picture', service: 'Service', detail: 'Details', left: 'Bottom left', right: 'Bottom right',
+    min: 'Minutes', at: 'Or ends at (time, e.g. 10:55)', done: 'When it reaches 0', donekicker: 'Small line at 0', speaker: 'Speaker', verse: 'Verse', text: 'Words', name: 'Name',
+    msg: 'Message', next: 'Up next', time: 'Time', url: 'Web address', social: 'Social media', icon: 'Picture', photo: 'Photo' };
+  const scLabel = k => SCLABEL[k] || k.charAt(0).toUpperCase() + k.slice(1).replace(/([a-z])([A-Z])/g, '$1 $2');
+  const scName = n => (SCREENS.find(x => x[0] === n) || [n, n.replace(/^FS - /, '')])[1];
+  const scDef = {};
+  let scSel = store.get('scSel', 'FS - Welcome');
+  async function scLoad(name) {
+    if (scDef[name]) return scDef[name];
+    let html = '';
+    try { html = await (await fetch(APP.overlay(name), { cache: 'no-store' })).text(); } catch (e) {}
+    let fields = {};
+    const m = html.match(/BRAND\.bind\((\{[\s\S]*?\})\);/);
+    if (m) try { fields = JSON.parse(m[1]); } catch (e) {}
+    if (name === 'FS - Countdown') fields = Object.assign({ min: '10', at: '', done: 'We are live!', donekicker: 'Welcome' }, fields);
+    const imgs = [...new Set([...html.matchAll(/data-img="([^"]+)"/g)].map(x => x[1]))];
+    return (scDef[name] = { fields, imgs });
+  }
+  function scSaved(s, name) { return ((s.settings.gfx || {})[name]) || {}; }
+  // what goes to the graphic: the church's words with the operator's changes; pictures from Hall Media
+  function scMain(name, st) {
+    const d = scDef[name] || { fields: {}, imgs: [] }, sv = scSaved(st || APP.state, name), f = {};
+    for (const k of Object.keys(d.fields)) { const v = sv[k] != null ? String(sv[k]).trim() : String(d.fields[k]); f[k] = v === '' ? '-' : v; }
+    for (const k of d.imgs) { const v = sv[k] || ''; if (v === '-') f[k] = '-'; else if (v) f[k] = APP.media(v); }
+    // the background: the graphic's own, one of the church's ("c:Golden Dawn"), or a Hall Media picture / video
+    if (sv.bg) f.bg = sv.bg.startsWith('c:') ? sv.bg.slice(2) : APP.media(sv.bg);
+    const m = { type: 'screen', name, label: scName(name), fields: f };
+    if (name === 'FS - Countdown') {
+      if (f.at === '-') delete f.at;
+      if (!f.at) { m.min = Math.max(0.1, parseFloat(f.min) || 10); f.end = Date.now() + m.min * 60000; f.total = m.min * 60; }
+    }
+    return m;
+  }
+  // a countdown starts when it goes out (not when it was put in Preview)
+  function liveMain(m) {
+    m = clone(m);
+    if (m && m.type === 'screen' && m.min && m.fields && !(m.fields.at && m.fields.at !== '-')) { m.fields.end = Date.now() + m.min * 60000; m.fields.total = m.min * 60; }
+    return m;
+  }
+  async function scPreview() { await scLoad(scSel); return toPreview(scMain(scSel)); }
+  function scPics() { return allMedia.filter(i => i.kind === 'image'); }
+  async function drawScreens() {
+    $('#scPick').innerHTML = SCREENS.map(([n, label, ic]) => `<button class="btn btn-sm ${n === scSel ? 'btn-primary' : 'btn-outline-secondary'}" data-n="${esc(n)}"><i class="bi bi-${ic}"></i> ${esc(label)}</button>`).join('');
+    $$('#scPick [data-n]').forEach(b => b.onclick = () => { scSel = b.dataset.n; store.set('scSel', scSel); drawScreens(); scPreview(); });
+    const name = scSel, d = await scLoad(name);
+    if (name !== scSel) return;
+    const sv = scSaved(APP.state, name);
+    $('#scTitle').textContent = scName(name);
+    const box = $('#scFields');
+    box.innerHTML = Object.keys(d.fields).map(k => `<label>${esc(scLabel(k))} <input class="form-control form-control-sm" data-k="${esc(k)}" placeholder="${esc(d.fields[k] ? 'Empty = hidden' : '')}" value="${esc(sv[k] != null ? sv[k] : d.fields[k])}"></label>`).join('')
+      + d.imgs.map(k => `<label>${esc(scLabel(k))} <span class="d-flex gap-1"><select class="form-select form-select-sm" data-img="${esc(k)}">
+          <option value="">The church's own${k === 'qr' ? ' (if it has one)' : ''}</option><option value="-">None</option>
+          ${scPics().map(i => `<option value="${esc(i.name)}">${esc(i.name)}</option>`).join('')}</select>
+          <button class="btn btn-sm btn-outline-secondary text-nowrap" data-addpic title="Bring in a picture (copied into Hall Media › Logos)"><i class="bi bi-plus-lg"></i> Add</button></span></label>`).join('');
+    box.insertAdjacentHTML('afterbegin', `<label>Background <span class="d-flex gap-1"><select class="form-select form-select-sm" data-bg>
+          <option value="">The graphic's own</option>
+          <optgroup label="The church's">${churchBgs.map(n => `<option value="c:${esc(n)}">${esc(n)}</option>`).join('')}</optgroup>
+          <optgroup label="Hall Media">${allMedia.filter(i => i.kind === 'image' || i.kind === 'video').map(i => `<option value="${esc(i.name)}">${i.kind === 'video' ? 'Video: ' : ''}${esc(i.name)}</option>`).join('')}</optgroup></select>
+          <button class="btn btn-sm btn-outline-secondary text-nowrap" data-addbg title="Bring in a picture or video (copied into Hall Media › Backgrounds)"><i class="bi bi-plus-lg"></i> Add</button></span></label>`);
+    { const sel = box.querySelector('[data-bg]'); sel.value = [...sel.options].some(o => o.value === (sv.bg || '')) ? (sv.bg || '') : ''; }
+    d.imgs.forEach(k => { const sel = box.querySelector(`[data-img="${k}"]`); sel.value = [...sel.options].some(o => o.value === (sv[k] || '')) ? (sv[k] || '') : ''; });
+    const put = (k, v) => APP.change(s => {
+      s.settings.gfx = s.settings.gfx || {};
+      const o = s.settings.gfx[name] = s.settings.gfx[name] || {};
+      o[k] = v;
+      // what is up now follows the change (a running countdown keeps its end time)
+      const m = scMain(name, s);
+      if (s.preview.main && s.preview.main.type === 'screen' && s.preview.main.name === name) s.preview.main = m;
+      if (s.program.main && s.program.main.type === 'screen' && s.program.main.name === name) {
+        const old = s.program.main.fields || {};
+        if (old.end && k !== 'min' && k !== 'at') { m.fields.end = old.end; m.fields.total = old.total; }
+        s.program.main = m;
+      }
+    });
+    box.querySelectorAll('[data-k]').forEach(i => i.onchange = () => put(i.dataset.k, i.value.trim()));
+    box.querySelectorAll('[data-img]').forEach(i => i.onchange = () => put(i.dataset.img, i.value));
+    box.querySelector('[data-bg]').onchange = e => put('bg', e.target.value);
+    box.querySelector('[data-addbg]').onclick = async e => {
+      e.preventDefault();
+      const r = await APP.post('/__media/add?to=Backgrounds');
+      if (r && r.added && r.added.length) { await loadBgs(); put('bg', r.added[0]); toast('Added ' + r.added[0].split('/').pop()); drawScreens(); }
+    };
+    box.querySelectorAll('[data-addpic]').forEach(b => b.onclick = async e => {
+      e.preventDefault();
+      const r = await APP.post('/__media/add?to=Logos');
+      if (r && r.added && r.added.length) {
+        await loadBgs();
+        const sel = b.parentElement.querySelector('select'); put(sel.dataset.img, r.added[0]);
+        toast('Added ' + r.added[0].split('/').pop()); drawScreens();
+      }
+    });
+  }
+  $('#scReset').onclick = async () => {
+    const r = await Swal.fire({ icon: 'question', title: 'Back to the church\'s words?', text: scName(scSel) + ': your changes to this screen are removed.', showCancelButton: true, confirmButtonText: 'Yes, put them back' });
+    if (!r.isConfirmed) return;
+    await APP.change(s => { if (s.settings.gfx) delete s.settings.gfx[scSel]; });
+    drawScreens();
+  };
+  $('#scRd').onclick = async () => { await scLoad(scSel); rdPush([{ label: scName(scSel), cue: { main: scMain(scSel) } }]); toast('Added to the rundown: ' + scName(scSel)); };
+  document.addEventListener('bgs', () => drawScreens());
+  drawScreens();
+
   // arrows / PgUp / PgDn / a clicker move what is on the hall screen: slides, the built-in Bible verse, or the song's line
   // (when the hall screen shows none of those: what is in Preview)
   const move = n => {
@@ -808,7 +1246,7 @@
       Enter: take, ' ': words, Escape: clearMain, l: lyrics, b: bible, p: pres,
       ArrowRight: () => move(1), ArrowDown: () => move(1), PageDown: () => move(1), ArrowLeft: () => move(-1), ArrowUp: () => move(-1), PageUp: () => move(-1),
       a: async () => { if (last === 'bible') { if (APP.state.settings.bible === 'bs') await bibleFollow(); } else await lyrics(); take(); },
-      0: () => setBg({ kind: 'black' }), t: ticker, n: upNext, o: () => fx('logo'), c: () => B.campReveal && fx('camp'), r: () => ovPreview('spin'), F1: () => ovToggle(0), F2: () => ovToggle(1), F3: () => ovToggle(2), F4: () => ovToggle(3),
+      0: () => setBg({ kind: 'black' }), t: ticker, n: upNext, o: () => fx('logo'), c: () => B.campReveal && fx('camp'), r: () => ovPreview('spin'), F1: () => ovToggle(0), F2: () => ovToggle(1), F3: () => ovToggle(2), F4: () => ovToggle(3), F5: () => ovToggle(4), F6: () => ovToggle(5), F7: () => ovToggle(6), F8: () => ovToggle(7),
       s: () => APP.change(s => { s.settings.stinger = !s.settings.stinger; }),
       f: () => setOut({ full: !$('#full').checked, show: true }),
     }[k] || (/^[1-9]$/.test(k) && bgs[+k - 1] ? () => bgPreview(bgs[+k - 1].b) : null);

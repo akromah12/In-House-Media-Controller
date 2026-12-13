@@ -16,23 +16,28 @@
      live:     null | { song, items, index, credit, on }  the app's own song on the screen (lyrics.js items; index = the slide)
      setlist:  [song names]  this service's songs, in order
      bibleList: [{ref, text, version, at}]  this service's scriptures, in order (the Bible tab's set list)
-     rundown:  [{id, label, head?, cue: {main, bg, ov}}]  the program rundown (Rundown section)
+     rundown:  [{id, label, head?, cue: {main, bg, ov, music, song}}]  the program rundown (Rundown section)
+     annList / videoList / musicList: the announcement, video and music set lists
+     vplay: the program video (src, paused, pos at time at, vol, muted, loop); music: the song playing (same, played by Control)
      program / preview: { main, bg (preview: a background waiting to go out), ov: [4 overlays: {kind: lt | ticker | bug | spin, ...}],
-                          ovLast (program: what each overlay showed last, for its number button) }
+                          ovLast (program: what each overlay showed last, for its number button) }   preview.music: a song ready to play
      settings: { lyrics: 'app' (own songs) | 'ld' (follow LyricDisplay), bible: 'app' (built-in KJV) | 'bs' (follow BibleShow),
                  two: two short lines per slide, ld: LyricDisplay address, bs: BibleShow Output folder,
-                 stinger: wipe on background change, ownBg: graphics keep their own background }
+                 stinger: wipe on background change, ownBg: graphics keep their own background,
+                 st: { pick: stinger 1-4, own: {n: Hall Media video} } }
    } */
 (function () {
   const DEF = {
-    program: { bg: { kind: 'black' }, main: null, words: true, ov: [null, null, null, null], ovLast: [null, null, null, null] },
-    preview: { main: null, bg: null, ov: [null, null, null, null] },
+    program: { bg: { kind: 'black' }, main: null, words: true, ov: [null, null, null, null, null, null, null, null], ovLast: [null, null, null, null, null, null, null, null] },
+    preview: { main: null, bg: null, ov: [null, null, null, null, null, null, null, null], music: null, to: null },
     fx: null,
     live: null,
     setlist: [],
     bibleList: [],
     rundown: [],
-    settings: { lyrics: 'app', bible: 'app', two: true, ld: '127.0.0.1:4000', bs: '', stinger: true, ownBg: false, foot: {}, designs: {}, bug: { src: '', pos: 'tr', size: 12, alpha: 100 } },
+    annList: [], videoList: [], musicList: [],
+    vplay: null, music: null, held: {},
+    settings: { lyrics: 'app', bible: 'app', two: true, ld: '127.0.0.1:4000', bs: '', stinger: true, ownBg: false, foot: {}, designs: {}, bug: { src: '', pos: 'tr', size: 12, alpha: 100 }, st: { pick: 1, own: {} }, gfx: {} },
   };
   const clone = o => JSON.parse(JSON.stringify(o));
   const fill = (s, d) => { for (const k of Object.keys(d)) { if (s[k] === undefined) s[k] = clone(d[k]); else if (d[k] && typeof d[k] === 'object' && !Array.isArray(d[k]) && s[k] && typeof s[k] === 'object') fill(s[k], d[k]); } return s; };
@@ -43,12 +48,21 @@
     if (!j || j.rev === A.rev) return;
     A.rev = j.rev;
     A.state = fill(j.state && typeof j.state === 'object' ? j.state : {}, DEF);
+    [A.state.program.ov, A.state.program.ovLast, A.state.preview.ov].forEach(a => { if (Array.isArray(a)) while (a.length < 8) a.push(null); });   // older setups had 4 overlays
     subs.forEach(f => { try { f(A.state); } catch (e) { console.error(e); } });
   }
   A.onState = fn => { subs.push(fn); if (A.rev >= 0) fn(A.state); };
   // change the state: fn edits a copy, which is sent to the server (every page, this one too, gets it back)
   A.change = async fn => {
-    const s = clone(A.state); fn(s);
+    const old = A.state.program, before = JSON.stringify(old), s = clone(A.state); fn(s);
+    // several hall screens (Screens tab): a cue sent to some of them (s.__to = { to: [ids], all: [ids] }) leaves the
+    // others on what they showed (held[id]); anything sent the normal way goes to every screen and frees them
+    if (s.__to) {
+      const { to, all } = s.__to; delete s.__to;
+      s.held = s.held || {};
+      (all || []).forEach(id => { if (to.includes(id)) delete s.held[id]; else if (!s.held[id]) s.held[id] = clone(old); });
+      if (s.fx && (!A.state.fx || s.fx.id !== A.state.fx.id)) s.fx.to = to;
+    } else if (s.held && Object.keys(s.held).length && JSON.stringify(s.program) !== before) s.held = {};
     A.state = s; subs.forEach(f => { try { f(s); } catch (e) { console.error(e); } });
     await fetch('/__state', { method: 'POST', headers: { 'X-App': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(s) }).catch(() => {});
   };

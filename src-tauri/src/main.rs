@@ -26,10 +26,13 @@ fn main() {
             // the operator's own pictures and videos: Documents/<app name>/Hall Media
             let media = dirs::document_dir().or_else(dirs::home_dir).unwrap_or_default().join(&name).join("Hall Media");
             let _ = std::fs::create_dir_all(&media);
+            for d in server::MEDIA_DIRS { let _ = std::fs::create_dir_all(media.join(d)); }
             let pres = media.parent().map(|d| d.join("Presentations")).unwrap_or_default();
             let _ = std::fs::create_dir_all(&pres);
             let songs = media.parent().map(|d| d.join("Songs")).unwrap_or_default();
             let _ = std::fs::create_dir_all(&songs);
+            // the church's hymns (SDAH English, English + Twi, Twi), built in: copied to Documents/<app>/Hymns the first time
+            if let Some(docs) = media.parent() { songs::seed_hymns(&res.join("hymns"), docs, &conf); }
             // Share (off until the operator turns it on): the read-only words feed for the livestream app, see share.rs
             { let (c, p) = (conf.clone(), port); std::thread::spawn(move || share::run(c, p)); }
             let ctx = Arc::new(server::Ctx { web: res.join("web"), brand: res.join("brand"), conf, media, pres, songs, port, app: app.handle().clone() });

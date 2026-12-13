@@ -7,5 +7,6 @@
   "port": 8197,
   "event": "ANZGAC Camp Meeting 2026",
   "theme": "Beyond Sight",
-  "campReveal": true
+  "campReveal": true,
+  "stLogo": "anzgac-logo-white.png"
 }

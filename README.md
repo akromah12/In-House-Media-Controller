@@ -25,10 +25,10 @@ One repo builds **two apps**, each in its church's look:
 - **Bible** from the built-in KJV (`web/bible/kjv.json`, public domain, made by `scripts/make-kjv.ps1`; `web/bible.js`),
   or BibleShow's Data output (`C:\BibleShow5\Output\data1.xml`): Bible from.
 - **Designs** (`web/designs.js`, `web/design.html`): the operator's own lyrics / Bible screens, kept in `settings.designs`.
-- **Overlays 1-4** (`program.ov`), **Preview / Take** for everything, and the **rundown** (`state.rundown`): see `web/common.js`.
+- **Overlays 1-8** (`program.ov`), **Preview / Take** for everything, and the **rundown** (`state.rundown`): see `web/common.js`.
 - The Control window uses Bootstrap 5, Bootstrap Icons and SweetAlert2, in `web/vendor` (MIT, see `LICENSES.txt`).
 - **The graphics** are the church's own HTML graphics from the livestream app (`brands/<b>/gfx/overlays`), shown in
-  layers: background / video, then the words, overlays 1-4, and on top the opener or the wipe.
+  layers: background / video, then the words, overlays 1-8, and on top the opener or the wipe.
 - **Hall Media**: the operator's pictures and videos in `Documents/<app name>/Hall Media` (Backgrounds tab, Open folder).
 - **Presentations**: PowerPoint, Keynote or PDF made into slide pictures once (Presentations tab), in
   `Documents/<app name>/Presentations`. Windows uses PowerPoint (for PowerPoint files) and its own PDF renderer; the Mac uses Keynote
@@ -46,7 +46,7 @@ One repo builds **two apps**, each in its church's look:
 | `S` | wipe on background change on / off | `R` | spin logo to Preview |
 | `F` | Output full screen on / off | `P` | presentation to Preview |
 | `→` `PgDn` | next slide (a clicker too) | `←` `PgUp` | slide back |
-| `↓` `↑` | next / previous lyric line or verse | `F1`-`F4` | overlay 1-4 in / out |
+| `↓` `↑` | next / previous lyric line or verse | `F1`-`F8` | overlay 1-8 in / out |
 
 ## Files
 - `src-tauri/` the app (Rust): `main.rs` makes the windows, `server.rs` is the local server, display handling, BibleShow.

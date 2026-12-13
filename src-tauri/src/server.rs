@@ -39,7 +39,7 @@ static BELL: Condvar = Condvar::new();
 
 const VIDEO: &[&str] = &["mp4", "m4v", "mov", "webm"];
 const IMAGE: &[&str] = &["png", "jpg", "jpeg", "webp", "gif"];
-const AUDIO: &[&str] = &["mp3", "m4a", "wav", "ogg"];
+const AUDIO: &[&str] = &["mp3", "m4a", "wav", "ogg", "aac", "flac"];
 
 pub fn start(ctx: Arc<Ctx>) -> std::io::Result<()> {
     if let Ok(s) = fs::read_to_string(ctx.conf.join("state.json")) {
@@ -172,6 +172,7 @@ fn route(req: &Req, r: &mut BufReader<TcpStream>, o: &mut Out, ctx: &Ctx) -> std
         "/__songs/import" if post => { let v = crate::songs::import(&ctx.songs); o.json(&v) }
         "/__songs/open" if post => { open_folder(&ctx.songs); o.json(&json!({ "ok": true })) }
         "/__lyrics/search" => { let v = crate::songs::search(&req.q("q")); o.json(&v) }
+        "/__lyrics/google" if post => { let v = crate::songs::google(&req.q("q")); o.json(&v) }
         "/__lyrics/get" => { let v = crate::songs::fetch(&req.q("artist"), &req.q("title")); o.json(&v) }
         // presentations (slides.rs): list, import (asks for a file or a folder of pictures), delete, open the folder
         "/__pres" => { let v = crate::slides::list(&ctx.pres); o.json(&v) }
@@ -183,9 +184,10 @@ fn route(req: &Req, r: &mut BufReader<TcpStream>, o: &mut Out, ctx: &Ctx) -> std
         "/__share" if post => { crate::share::set(&ctx.conf, req.q("on") == "1"); let v = crate::share::info(&ctx.conf, ctx.port); o.json(&v) }
         "/__share" => { let v = crate::share::info(&ctx.conf, ctx.port); o.json(&v) }
         "/__media" => { let v = media_list(&ctx.media); o.json(&v) }
-        "/__media/open" if post => { open_folder(&ctx.media); o.json(&json!({ "ok": true })) }
+        "/__media/open" if post => { let s = req.q("sub"); open_folder(&if MEDIA_DIRS.contains(&s.as_str()) { ctx.media.join(&s) } else { ctx.media.clone() }); o.json(&json!({ "ok": true })) }
+        "/__media/add" if post => { let v = media_add(&ctx.media, &req.q("to")); o.json(&v) }
         "/__bibleshow" => bibleshow(req, o),
-        p if p.starts_with("/__file/") => match one_name(&p[8..]) { Some(n) => stream_file(req, o, &ctx.media.join(n)), None => o.status(404) },
+        p if p.starts_with("/__file/") => match media_name(&p[8..]) { Some(n) => stream_file(req, o, &ctx.media.join(n)), None => o.status(404) },
         p if p.starts_with("/gfx/") => static_file(req, o, &ctx.brand.join("gfx"), &p[5..]),
         "/brand.json" => static_file(req, o, &ctx.brand, "brand.json"),
         p => static_file(req, o, &ctx.web, p),
@@ -228,9 +230,49 @@ fn displays(ctx: &Ctx) -> Value {
     json!({ "displays": list, "output": out_cfg(ctx), "visible": visible, "os": if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "mac" } else { "other" } })
 }
 
+/// extra hall screens (Screens tab): output.json screens = [{ id, display, label, on }]. Each one that is on and plugged
+/// in gets its own Output window covering that display (output.html?screen=<id>); the others are closed.
+fn place_extras(ctx: &Ctx) {
+    let c = out_cfg(ctx);
+    let mons = ctx.app.available_monitors().unwrap_or_default();
+    let all_off = c["show"].as_bool() == Some(false);
+    let mut keep: Vec<String> = Vec::new();
+    for sc in c["screens"].as_array().cloned().unwrap_or_default() {
+        let id: String = sc["id"].as_str().unwrap_or("").chars().filter(|ch| ch.is_ascii_alphanumeric()).collect();
+        if id.is_empty() || id == "1" || sc["on"].as_bool() != Some(true) || all_off { continue; }
+        let want = sc["display"].as_str().unwrap_or("");
+        let Some(m) = mons.iter().find(|m| !want.is_empty() && mon_name(m) == want) else { continue };
+        let label = format!("out-{}", id);
+        keep.push(label.clone());
+        let w = match ctx.app.get_webview_window(&label) {
+            Some(w) => w,
+            None => {
+                let url = format!("http://127.0.0.1:{}/output.html?screen={}", ctx.port, id);
+                let Ok(u) = url.parse() else { continue };
+                let title = format!("Screen: {}", sc["label"].as_str().unwrap_or(id.as_str()));
+                match tauri::WebviewWindowBuilder::new(&ctx.app, label.as_str(), tauri::WebviewUrl::External(u)).title(title).decorations(false).visible(false).build() {
+                    Ok(w) => w,
+                    Err(_) => continue,
+                }
+            }
+        };
+        let (p, s) = (*m.position(), *m.size());
+        let _ = w.set_fullscreen(false);
+        let _ = w.set_position(tauri::PhysicalPosition::new(p.x, p.y));
+        let _ = w.set_size(tauri::PhysicalSize::new(s.width, s.height));
+        let _ = w.set_position(tauri::PhysicalPosition::new(p.x, p.y));
+        if cfg!(target_os = "macos") { let _ = w.set_fullscreen(true); }
+        let _ = w.show();
+    }
+    for (label, w) in ctx.app.webview_windows() {
+        if label.starts_with("out-") && !keep.contains(&label) { let _ = w.destroy(); }
+    }
+}
+
 /// Output settings (output.json): display = name of the display, full = cover it (default: yes when there is a second
 /// display), show = false hides the Output. Without a chosen display it goes on the first display that is not the main one.
 pub fn place_output(ctx: &Ctx) {
+    place_extras(ctx);
     let Some(w) = ctx.app.get_webview_window("output") else { return };
     let c = out_cfg(ctx);
     if c["show"].as_bool() == Some(false) { let _ = w.hide(); return; }
@@ -284,7 +326,7 @@ fn ctype(p: &Path) -> &'static str {
         "json" => "application/json; charset=utf-8", "svg" => "image/svg+xml", "png" => "image/png", "jpg" | "jpeg" => "image/jpeg",
         "webp" => "image/webp", "gif" => "image/gif", "ttf" => "font/ttf", "otf" => "font/otf", "woff" => "font/woff", "woff2" => "font/woff2",
         "mp4" | "m4v" => "video/mp4", "mov" => "video/quicktime", "webm" => "video/webm",
-        "mp3" => "audio/mpeg", "m4a" => "audio/mp4", "wav" => "audio/wav", "ogg" => "audio/ogg", "txt" => "text/plain; charset=utf-8",
+        "mp3" => "audio/mpeg", "m4a" => "audio/mp4", "aac" => "audio/aac", "flac" => "audio/flac", "wav" => "audio/wav", "ogg" => "audio/ogg", "txt" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
 }
@@ -326,20 +368,52 @@ fn stream_file(req: &Req, o: &mut Out, fp: &Path) -> std::io::Result<()> {
     std::io::copy(&mut f.take(count), &mut o.s)?;
     Ok(())
 }
+/// Hall Media's own folders; files straight in Hall Media still work (older installs)
+pub const MEDIA_DIRS: &[&str] = &["Backgrounds", "Logos", "Music", "Videos", "Stingers"];
+fn media_kind(p: &Path) -> Option<&'static str> {
+    let e = ext_of(p);
+    if VIDEO.contains(&e.as_str()) { Some("video") } else if IMAGE.contains(&e.as_str()) { Some("image") } else if AUDIO.contains(&e.as_str()) { Some("audio") } else { None }
+}
+/// a Hall Media file by its name: "name.png" or "Videos/name.mp4" (only Hall Media's own folders)
+fn media_name(s: &str) -> Option<String> {
+    match s.trim().split_once('/') {
+        Some((d, n)) => if MEDIA_DIRS.contains(&d) { one_name(n).map(|n| format!("{}/{}", d, n)) } else { None },
+        None => one_name(s),
+    }
+}
 fn media_list(dir: &Path) -> Value {
     let mut items: Vec<Value> = Vec::new();
-    if let Ok(rd) = fs::read_dir(dir) {
+    for sub in std::iter::once("").chain(MEDIA_DIRS.iter().copied()) {
+        let d = if sub.is_empty() { dir.to_path_buf() } else { dir.join(sub) };
+        let Ok(rd) = fs::read_dir(&d) else { continue };
         let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
         files.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default());
         for p in files {
-            let e = ext_of(&p);
-            let kind = if VIDEO.contains(&e.as_str()) { "video" } else if IMAGE.contains(&e.as_str()) { "image" } else if AUDIO.contains(&e.as_str()) { "audio" } else { continue };
-            let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            if name.starts_with('.') { continue; }
-            items.push(json!({ "name": name, "kind": kind }));
+            let Some(kind) = media_kind(&p) else { continue };
+            let file = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            if file.starts_with('.') { continue; }
+            let name = if sub.is_empty() { file.clone() } else { format!("{}/{}", sub, file) };
+            items.push(json!({ "name": name, "file": file, "folder": sub, "kind": kind }));
         }
     }
     json!({ "folder": dir.to_string_lossy(), "items": items })
+}
+/// Add files: the operator picks files anywhere; each is copied into its folder (pictures: Backgrounds, or Logos when
+/// to = Logos; music: Music; videos: Videos). A name already there gets " (2)".
+fn media_add(dir: &Path, to: &str) -> Value {
+    let what = match to { "Logos" => "Pictures", "Music" => "Music", "Videos" | "Stingers" => "Videos", _ => "" };
+    let mut added: Vec<String> = Vec::new();
+    for p in crate::slides::pick_many(what) {
+        let Some(kind) = media_kind(&p) else { continue };
+        let sub = match kind { "audio" => "Music", "video" => if to == "Stingers" { "Stingers" } else { "Videos" }, _ => if to == "Logos" { "Logos" } else { "Backgrounds" } };
+        let d = dir.join(sub); let _ = fs::create_dir_all(&d);
+        let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
+        let ext = ext_of(&p);
+        let mut q = d.join(format!("{}.{}", stem, ext)); let mut n = 2;
+        while q.exists() { q = d.join(format!("{} ({}).{}", stem, n, ext)); n += 1; }
+        if fs::copy(&p, &q).is_ok() { added.push(format!("{}/{}", sub, q.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default())); }
+    }
+    json!({ "ok": true, "added": added })
 }
 fn open_folder(p: &Path) {
     let _ = fs::create_dir_all(p);

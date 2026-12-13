@@ -48,6 +48,7 @@
   B.imgSrc = function (v) {
     v = String(v).trim();
     if (/^(https?:|file:|data:)/i.test(v)) return v;
+    if (v.charAt(0) === '/') return v;                       // In House: a Hall Media file (/__file/...)
     if (/^[a-zA-Z]:[\\/]/.test(v)) return 'file:///' + encodeURI(v.replace(/\\/g, '/'));
     return '../images/' + encodeURI(v.replace(/\\/g, '/'));
   };
@@ -63,9 +64,16 @@
   B.setBg = function (def) {
     const name = B.q('bg', def);
     // built-in backgrounds by name ("Scripture Navy"), uploaded ones by file ("custom/poster.jpg", Images page)
-    const file = /[\/.]/.test(name) ? encodeURI(name) : 'BG - ' + name + '.png';
+    // In House: a Hall Media picture or video (/__file/...)
+    const file = name.charAt(0) === '/' ? name : '../backgrounds/' + (/[\/.]/.test(name) ? encodeURI(name) : 'BG - ' + name + '.png');
     document.querySelectorAll('.scene .bg').forEach(el => {
-      el.style.backgroundImage = 'url("../backgrounds/' + file + '")';
+      if (/\.(mp4|m4v|mov|webm)$/i.test(name)) {
+        el.style.backgroundImage = 'none';
+        const v = document.createElement('video');
+        Object.assign(v, { src: file, muted: true, loop: true, autoplay: true, playsInline: true });
+        v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover';
+        el.appendChild(v);
+      } else el.style.backgroundImage = 'url("' + file + '")';
     });
     return name;
   };

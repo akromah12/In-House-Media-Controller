@@ -4,6 +4,9 @@
   const $ = s => document.querySelector(s);
   const Q = new URLSearchParams(location.search);
   const VIEW = Q.get('view') || 'program';            // program | preview
+  const SCREEN = Q.get('screen') || '1';              // which hall screen this is (1 = the main one; Screens tab)
+  // a cue sent to other screens only leaves this one on what it showed (state.held, common.js)
+  function viewOf(s) { const h = VIEW === 'program' && s.held && s.held[SCREEN]; return h ? Object.assign({}, s, { program: h }) : s; }
   const SMALL = Q.has('small');                       // inside the Control window: no sound
   document.body.classList.toggle('small', SMALL);
 
@@ -71,7 +74,7 @@
 
   const L = {
     bg: slot($('#bg')), main: slot($('#main'), noOwnBg), fx: slot($('#fx')),
-    ov: [1, 2, 3, 4].map(n => slot($('#ov' + n))),
+    ov: [1, 2, 3, 4, 5, 6, 7, 8].map(n => slot($('#ov' + n))),
   };
 
   function bgEl(b) {
@@ -81,6 +84,7 @@
       v.src = b.src; v.autoplay = true; v.playsInline = true; v.loop = b.loop !== false;
       v.muted = SMALL || VIEW !== 'program' || !b.sound;
       v.addEventListener('canplay', () => v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }), { once: true });
+      v.addEventListener('loadedmetadata', () => vsync(viewOf(APP.state)));
       return v;
     }
     if (b.kind === 'motion') return frame(APP.overlay(b.name));
@@ -101,6 +105,7 @@
     if (m.type === 'lyrics') return APP.overlay(lt ? 'LT - Hymn Lyrics' : 'FS - Hymn Lyrics', Object.assign(feed, foot));
     if (m.type === 'bible') return APP.overlay(lt ? 'LT - Bible Verse' : 'FS - Bible Verse', Object.assign(verse, F.left ? { event: F.left } : {}));
     if (m.type === 'announce') return APP.overlay('FS - Announcement', m.fields || {});
+    if (m.type === 'screen') return APP.overlay(m.name, m.fields || {});            // Screens: Welcome, Countdown, Offering...
     return 'about:blank';
   }
   const LT = { speaker: 'LT - Speaker', program: 'LT - Program', custom: 'LT - Custom', upnext: 'LT - Up Next' };
@@ -117,12 +122,52 @@
     bibleTimer = setInterval(look, 500); look();
   }
 
+  // ---------- stingers: 1-4 built in (the church's colours and white logo), or the operator's own video (settings.st.own[n]);
+  // change() happens while the screen is covered (built in: at 0.52 s; a video: half way through it)
+  let stLogo = '';
+  fetch('/brand.json').then(r => r.json()).then(b => { if (b.stLogo) stLogo = 'gfx/logo/' + encodeURIComponent(b.stLogo); }).catch(() => {});
+  function stinger(n, change) {
+    const box = $('#wipe'), S = APP.state.settings.st || {}, own = (S.own || {})[n];
+    let done = false; const go = () => { if (!done) { done = true; change(); } };
+    box.querySelectorAll(':scope > *').forEach(e => e.remove());
+    if (own) {
+      const v = document.createElement('video');
+      v.src = APP.media(own); v.playsInline = true; v.muted = SMALL || VIEW !== 'program';
+      const end = () => { go(); v.remove(); };
+      v.onloadedmetadata = () => setTimeout(go, (v.duration || 1) * 500);
+      v.onended = end; v.onerror = end; setTimeout(end, 15000);
+      box.appendChild(v);
+      v.play().catch(() => { v.muted = true; v.play().catch(end); });
+      return;
+    }
+    const d = document.createElement('div');
+    d.className = 'stg s' + (n >= 1 && n <= 4 ? n : 1);
+    d.innerHTML = '<i></i><i></i><i></i>' + (stLogo ? `<b class="lg" style="background-image:url('${stLogo}')"></b>` : '');
+    box.appendChild(d);
+    setTimeout(go, 520); setTimeout(() => d.remove(), 1300);
+  }
+
+  // ---------- the program video follows the Videos player (state.vplay: play / pause, where, sound, repeat)
+  function vsync(s) {
+    const p = s.vplay, b = (VIEW === 'preview' && s.preview.bg) || s.program.bg, v = [...document.querySelectorAll('#bg video')].pop();
+    if (!v || !p || !b || b.kind !== 'video' || b.src !== p.src || VIEW === 'preview' && s.preview.bg) return;
+    v.loop = !!p.loop;
+    if (!SMALL && VIEW === 'program') { v.muted = !!p.muted; v.volume = Math.max(0, Math.min(1, p.vol == null ? 1 : p.vol)); }
+    let t = p.paused ? p.pos : p.pos + (Date.now() - p.at) / 1000;
+    if (v.duration) t = p.loop ? t % v.duration : Math.min(t, v.duration);
+    if (v.readyState && Math.abs(v.currentTime - t) > 0.6) try { v.currentTime = t; } catch (e) {}
+    if (p.paused) v.pause();
+    else if (v.paused && !(v.duration && !p.loop && t >= v.duration - 0.1)) v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
+  }
+  setInterval(() => vsync(viewOf(APP.state)), 2000);
+
   // ---------- draw the state
   let lastFx = null;
   function draw() {
-    const s = APP.state, P = s.program;
+    const s = viewOf(APP.state), P = s.program;
     const b = (VIEW === 'preview' && s.preview.bg) || P.bg || { kind: 'black' };   // Preview: a background waiting to go out
     L.bg.set([b.kind, b.src, b.name, b.loop, b.sound].join('|'), () => bgEl(b));
+    vsync(s);
 
     let m = VIEW === 'preview' ? s.preview.main : P.main;
     const follow = !!(m && m.type === 'bible' && m.follow);
@@ -137,7 +182,7 @@
     $('#main').classList.toggle('hidden', VIEW === 'program' && P.words === false);
 
     // overlays 1-4 (Preview shows what waits there, else what is out)
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 8; i++) {
       const o = (VIEW === 'preview' && s.preview.ov[i]) || P.ov[i];
       L.ov[i].set(o ? JSON.stringify(o) : null, () => ovEl(o));
     }
@@ -161,13 +206,11 @@
     const fx = s.fx;
     const fresh = fx && fx.id !== lastFx && lastFx !== null && Date.now() - fx.id < 5000;
     lastFx = fx ? fx.id : 0;
-    if (!fresh || VIEW !== 'program' && !Q.has('fx')) return draw();
-    if (fx.kind === 'stinger') {
-      const w = $('#wipe'); w.classList.remove('go'); void w.offsetWidth; w.classList.add('go');
-      setTimeout(draw, 520);                      // the change happens while the panels cover the screen
-      setTimeout(() => w.classList.remove('go'), 1300);
-      return;
-    }
+    // Try (Logos › Stingers) plays on the Preview monitor only (fx.view)
+    const want = (fx && fx.view) || 'program';
+    const mine = !(fx && fx.to) || fx.to.includes(SCREEN);   // a stinger only on the screens the cue went to
+    if (!fresh || !mine && VIEW === 'program' || VIEW !== want && !(want === 'program' && Q.has('fx'))) return draw();
+    if (fx.kind === 'stinger') return stinger(fx.n || (s.settings.st && s.settings.st.pick) || 1, draw);
     draw();
     const name = fx.kind === 'camp' ? 'LOGO - Camp Reveal' : 'LOGO - Reveal';
     const k = 'fx' + fx.id;
