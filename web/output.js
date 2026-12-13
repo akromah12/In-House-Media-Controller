@@ -111,7 +111,7 @@
     if (m.type === 'screen') return APP.overlay(m.name, m.fields || {});            // Screens: Welcome, Countdown, Offering...
     return 'about:blank';
   }
-  const LT = { speaker: 'LT - Speaker', program: 'LT - Program', custom: 'LT - Custom', upnext: 'LT - Up Next' };
+  const LT = { photo: 'LT - Speaker Photo', speaker: 'LT - Speaker', program: 'LT - Program', custom: 'LT - Custom', upnext: 'LT - Up Next' };
 
   // ---------- BibleShow: while a "follow BibleShow" verse is up, the newest verse is read twice a second
   let verse = null, bibleTimer = null;
