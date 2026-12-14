@@ -358,7 +358,11 @@ details summary { cursor: pointer; }
 .ptzside { display: flex; flex-direction: column; }
 .ptzside .btn-group-vertical .btn { width: 56px; }
 .ptzpre { display: flex; flex-wrap: wrap; gap: 5px; }
-.ptzpre .btn { min-width: 38px; }
+.ptzpre { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; }
+.ptzpre .btn { display: flex; flex-direction: column; align-items: center; padding: 3px 2px; line-height: 1.1; min-width: 0; }
+.ptzpre .btn small { font-size: 10px; opacity: .8; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ptzCams .btn { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; padding: 4px 12px; }
+#ptzCams .btn small { font-size: 11px; opacity: .8; }
 #ptzSave.active { background: var(--bs-warning); color: #000; }
 /* the Cameras menu: Multiview and PTZ under it, folded away with the arrow */
 .side-grp { display: flex; flex-direction: column; gap: 2px; }
@@ -373,3 +377,5 @@ details summary { cursor: pointer; }
 #camWithBox, #camPipBox { display: flex; }
 .ptzlive { aspect-ratio: 16 / 9; max-width: 640px; background: #000; border-radius: 8px; overflow: hidden; }
 .ptzlive video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.camrow { cursor: pointer; }
+.camrow.sel { border-color: var(--ih-accent); box-shadow: 0 0 0 1px var(--ih-accent); }

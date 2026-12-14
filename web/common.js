@@ -73,7 +73,7 @@
   // device id, or by its name when the id changed (another USB port)
   const camS = {};
   A.camStream = c => {
-    if (!navigator.mediaDevices || !c) return Promise.reject(new Error('no camera'));
+    if (!navigator.mediaDevices || !c || !c.dev && !c.label) return Promise.reject(new Error('no camera'));
     const k = c.id + '|' + (c.dev || '');
     if (!camS[k]) camS[k] = (async () => {
       const devs = await navigator.mediaDevices.enumerateDevices().catch(() => []);
