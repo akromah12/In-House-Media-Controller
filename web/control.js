@@ -2309,7 +2309,7 @@
   // the meters need sound to be allowed: the app allows it from the start; in a browser, after the first click
   addEventListener('pointerdown', () => { if (audCtx && audCtx.state === 'suspended') audCtx.resume().catch(() => {}); }, true);
   async function audOpen(inp) {
-    const key = inp.dev + '|' + inp.label;
+    const key = inp.dev + '|' + inp.label + '|' + (inp.ch || 0);
     if (audS[inp.id] && audS[inp.id].key === key) return;
     audClose(inp.id);
     const o = audS[inp.id] = { key, db: -100, peak: -100, quiet: Date.now(), alert: false };
@@ -2318,17 +2318,21 @@
       const d = devs.find(x => x.kind === 'audioinput' && x.deviceId === inp.dev) || devs.find(x => x.kind === 'audioinput' && x.label && x.label === inp.label);
       const a = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };   // the real level, not "cleaned up"
       if (d) a.deviceId = { exact: d.deviceId }; else if (inp.dev) a.deviceId = inp.dev;
+      if (inp.ch) a.channelCount = { ideal: Math.max(2, inp.ch, 32) };     // a multi-channel interface: all its channels
       const st = await navigator.mediaDevices.getUserMedia({ audio: a, video: false });
       if (audS[inp.id] !== o) { st.getTracks().forEach(t => t.stop()); return; }
       const ctx = audCtxOn();
       o.stream = st; o.src = ctx.createMediaStreamSource(st); o.an = ctx.createAnalyser(); o.an.fftSize = 2048; o.buf = new Float32Array(o.an.fftSize);
-      o.src.connect(o.an);
+      // one channel of it, or all of them mixed
+      const n = (st.getAudioTracks()[0].getSettings() || {}).channelCount || o.src.channelCount || 2;
+      if (inp.ch && inp.ch <= n) { o.split = ctx.createChannelSplitter(n); o.src.connect(o.split); o.split.connect(o.an, inp.ch - 1); }
+      else { o.src.connect(o.an); if (inp.ch) o.noCh = n; }
       st.getAudioTracks().forEach(t => t.onended = () => { o.err = true; });
-    } catch (e) { o.err = true; }
+    } catch (e) { o.err = true; o.why = e && e.name; }
   }
   function audClose(id) {
     const o = audS[id]; if (!o) return;
-    try { if (o.el) { o.el.pause(); o.el.srcObject = null; } if (o.src) o.src.disconnect(); if (o.stream) o.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    try { if (o.el) { o.el.pause(); o.el.srcObject = null; } if (o.src) o.src.disconnect(); if (o.split) o.split.disconnect(); if (o.stream) o.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
     delete audS[id];
   }
   function audSync(s) {
@@ -2345,7 +2349,7 @@
   const audFmt = ms => { const t = Math.round(ms / 1000); return t < 60 ? t + ' s' : Math.floor(t / 60) + ' min ' + (t % 60) + ' s'; };
   function audState(inp) {
     const o = audS[inp.id], A = AUD();
-    if (!o || o.err || !o.an) return { k: 'err', text: o && o.err ? 'Not found' : 'Starting…' };
+    if (!o || o.err || !o.an) return { k: 'err', text: !o || !o.err ? 'Starting…' : o.why === 'NotAllowedError' ? 'Not allowed (microphone access)' : o.why === 'NotReadableError' ? 'In use by another program' : 'Not found: plugged in?' };
     if (audCtx && audCtx.state !== 'running') return { k: 'err', text: 'Click anywhere to start the meter' };
     const q = o.quiet ? Date.now() - o.quiet : 0;
     if (!inp.watch) return { k: o.db > A.quietDb ? 'ok' : 'idle', text: o.db > A.quietDb ? 'Sound' : 'Quiet (not watched)' };
@@ -2405,7 +2409,7 @@
     const A = AUD();
     $('#audQuiet').value = String(A.quietDb); $('#audSec').value = A.quietSec;
     $('#audList').innerHTML = A.inputs.length ? A.inputs.map(i => `<div class="acard" data-id="${i.id}">
-        <div class="ahead"><i class="bi bi-mic"></i><div class="flex-grow-1"><b>${esc(i.name)}</b><small>${esc(i.label || 'the computer\'s sound input')}</small></div>
+        <div class="ahead"><i class="bi bi-mic"></i><div class="flex-grow-1"><b>${esc(i.name)}</b><small>${esc(i.label || 'the computer\'s sound input')}${i.ch ? ' · channel ' + i.ch : ''}${audS[i.id] && audS[i.id].noCh ? ' (only ' + audS[i.id].noCh + ' now: all mixed)' : ''}</small></div>
           <span class="ast"></span><span class="adb"></span>
           <div class="form-check form-switch m-0" title="Warn when this has no sound"><input class="form-check-input" type="checkbox" data-a="watch" ${i.watch ? 'checked' : ''}><label class="form-check-label small">Watch</label></div>
           <button class="btn btn-sm ${audS[i.id] && audS[i.id].el && !audS[i.id].el.paused ? 'btn-primary' : 'btn-outline-secondary'}" data-a="listen" title="Listen on this computer (headphones)"><i class="bi bi-headphones"></i></button>
@@ -2414,7 +2418,7 @@
         ${audMeter()}
       </div>`).join('')
       : '<div class="camnone"><i class="bi bi-mic-mute"></i><b>No audio inputs yet</b><span>Press <b>Add an audio input</b>: the mixer\'s feed into this computer (a USB audio interface or line in), a microphone, or a capture card\'s sound.</span></div>';
-    audOuts();
+    audOuts(); drawAudDevs();
     audDraw();
   }
   async function audDevices(kind) {
@@ -2426,16 +2430,32 @@
     const outs = await audDevices('audiooutput'), A = AUD(), sel = $('#audOut');
     sel.innerHTML = '<option value="">This computer\'s sound (the default)</option>' + outs.filter(d => d.deviceId && d.deviceId !== 'default').map(d => `<option value="${esc(d.deviceId)}" ${d.deviceId === A.out ? 'selected' : ''}>${esc(d.label || 'Output')}</option>`).join('');
   }
-  async function audEdit(inp) {
-    const devs = await audDevices('audioinput');
+  // how many channels an input has (a multi-channel interface: 4, 8, 18...; most others 1 or 2)
+  async function audChans(dev) {
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: dev ? { exact: dev } : undefined, channelCount: { ideal: 32 }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const n = (st.getAudioTracks()[0].getSettings() || {}).channelCount || 2; st.getTracks().forEach(t => t.stop()); return n;
+    } catch (e) { return 0; }
+  }
+  const audChOpts = (n, cur) => `<option value="">All channels (mixed)</option>` + Array.from({ length: Math.max(n, cur || 0, 2) }, (_, k) => k + 1).map(c => `<option value="${c}" ${+cur === c ? 'selected' : ''}>Channel ${c}${n === 2 ? (c === 1 ? ' (left)' : ' (right)') : ''}${c > n ? ' (not there now)' : ''}</option>`).join('');
+  async function audEdit(inp, pre) {
+    await audScan();
+    const devs = audDevList, pick = pre || (inp && devs.find(d => d.deviceId === inp.dev || (d.label && d.label === inp.label)));
     const r = await Swal.fire({
       title: inp ? 'Audio: ' + esc(inp.name) : 'Add an audio input', showCancelButton: true, confirmButtonText: inp ? 'Save' : 'Add', reverseButtons: true,
       html: `<div class="text-start camform">
         <label>Name <input id="aeName" class="form-control form-control-sm" value="${esc(inp ? inp.name : A_NAMES[AUD().inputs.length] || 'Audio ' + (AUD().inputs.length + 1))}"></label>
-        <label>Sound input on this computer <select id="aeDev" class="form-select form-select-sm">${devs.length ? devs.filter(d => d.deviceId !== 'communications').map((d, i) => `<option value="${esc(d.deviceId)}" data-l="${esc(d.label)}" ${inp && (d.deviceId === inp.dev || d.label === inp.label) ? 'selected' : ''}>${esc(d.label || 'Input ' + (i + 1))}</option>`).join('') : '<option value="">No sound input found</option>'}</select></label>
+        <label>Sound input on this computer <select id="aeDev" class="form-select form-select-sm">${devs.length ? devs.map((d, i) => `<option value="${esc(d.deviceId)}" data-l="${esc(d.label)}" ${pick && d.deviceId === pick.deviceId ? 'selected' : ''}>${esc(audDevName(d, i))}${d.deviceId === 'default' ? '' : ' · ' + esc(audKind(d.label)[0])}</option>`).join('') : '<option value="">No sound input found</option>'}${inp && !pick && inp.label ? `<option value="${esc(inp.dev)}" data-l="${esc(inp.label)}" selected>${esc(inp.label)} (not plugged in now)</option>` : ''}</select></label>
+        <label>Channel <select id="aeCh" class="form-select form-select-sm">${audChOpts(2, inp && inp.ch)}</select><span class="hint d-block mt-1 mb-0" id="aeChN">Multi-channel interface: pick the channel the mixer feed comes in on.</span></label>
         <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="aeWatch" ${!inp || inp.watch ? 'checked' : ''}><label class="form-check-label" for="aeWatch">Watch it: warn when there is no sound</label></div>
-        <p class="hint">The mixer's feed usually comes in through a USB audio interface, the line in, or a capture card (HDMI / SDI) that carries the sound.</p></div>`,
-      preConfirm: () => { const o = $('#aeDev').selectedOptions[0]; return { name: $('#aeName').value.trim() || 'Audio', dev: o ? o.value : '', label: o ? o.dataset.l || '' : '', watch: $('#aeWatch').checked }; },
+        ${audDevErr ? `<div class="alert alert-warning py-2 small">${esc(audDevErr)}</div>` : ''}
+        <p class="hint">The mixer's feed usually comes in through a USB audio interface, the line in, or a capture card (HDMI / SDI) that carries the sound. Not sure which? Use <b>Test</b> in the device list.</p></div>`,
+      didOpen: () => {
+        const probe = async () => { const n = await audChans($('#aeDev').value); const cur = $('#aeCh').value; $('#aeCh').innerHTML = audChOpts(n || 2, cur); $('#aeChN').textContent = n ? 'This input has ' + n + ' channel' + (n > 1 ? 's' : '') + '.' + (n > 2 ? ' Pick the one the mixer feed comes in on, or all.' : '') : 'Could not open it to count its channels (in use, or unplugged?).'; };
+        $('#aeDev').onchange = () => { $('#aeCh').value = ''; probe(); };
+        probe();
+      },
+      preConfirm: () => { const o = $('#aeDev').selectedOptions[0]; return { name: $('#aeName').value.trim() || 'Audio', dev: o ? o.value : '', label: o ? o.dataset.l || '' : '', ch: +$('#aeCh').value || 0, watch: $('#aeWatch').checked }; },
     });
     if (!r.isConfirmed) return;
     const id = inp ? inp.id : 'a' + Date.now().toString(36);
@@ -2454,10 +2474,86 @@
     if (!out) toast('Listening on this computer\'s sound output: pick your headphones under "Listen on" if that is the hall', 'info');
     drawAudio();
   }
+  // a change from anywhere (the dialog, another window): the cards follow
+  let audKey = '';
+  APP.onState(s => { const k = JSON.stringify(((s.settings.audio || {}).inputs) || []); if (k !== audKey) { audKey = k; if ($('#t-audio').classList.contains('on')) setTimeout(drawAudio, 300); } });
   $('#audAdd').onclick = () => audEdit(null);
   $('#audQuiet').onchange = () => audSet(a => { a.quietDb = +$('#audQuiet').value; });
   $('#audSec').onchange = () => audSet(a => { a.quietSec = Math.max(2, Math.min(600, +$('#audSec').value || 10)); });
   $('#audOut').onchange = () => { const v = $('#audOut').value; audSet(a => { a.out = v; }); Object.values(audS).forEach(o => { if (o.el && o.el.setSinkId) o.el.setSinkId(v).catch(() => {}); }); };
+  // Sound devices on this computer: every input Windows / macOS offers (USB audio interfaces and mixers, line in,
+  // microphones, capture cards' HDMI / SDI sound, virtual and network audio such as VB-Cable, Voicemeeter, Dante, NDI),
+  // what kind each looks like, which ones are in use, a Test meter to find the one with the sound, and + Add.
+  const AUD_KINDS = [
+    [/hdmi|capture|cam ?link|elgato|magewell|blackmagic|decklink|ultrastudio|avermedia|sdi|video/i, 'Capture card sound', 'display'],
+    [/voicemeeter|vb-audio|cable output|virtual|ndi|dante|obs|vmix|loopback|stereo mix|what u hear/i, 'Virtual / network audio', 'diagram-3'],
+    [/usb|focusrite|scarlett|behringer|umc|presonus|motu|steinberg|audient|tascam|yamaha|soundcraft|allen|x32|x-?usb|xr\d|qu-|mackie|rode|zoom|roland|m-audio|interface|mixer/i, 'USB audio interface / mixer', 'sliders'],
+    [/line/i, 'Line in', 'plug'],
+    [/mic|microphone|array|headset|webcam|camera/i, 'Microphone', 'mic'],
+  ];
+  const audKind = l => (AUD_KINDS.find(([re]) => re.test(l || '')) || [0, 'Sound input', 'soundwave']).slice(1);
+  let audDevList = [], audDevErr = '', audTest = null;   // audTest: { dev, stream, src, an, buf, t }
+  async function audScan() {
+    audDevErr = '';
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) { audDevErr = 'Sound inputs cannot be listed here.'; audDevList = []; return; }
+    // the names only show once sound input is allowed: ask once (the app allows it without a question)
+    let L = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+    if (L.some(d => d.kind === 'audioinput' && !d.label)) {
+      try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach(t => t.stop()); }
+      catch (e) { audDevErr = e && e.name === 'NotAllowedError' ? 'Sound input is not allowed: allow the microphone for this app (Windows Settings › Privacy › Microphone; Mac: System Settings › Privacy › Microphone).' : e && e.name === 'NotFoundError' ? 'No sound input found: plug in the audio interface or capture card.' : 'The sound inputs could not be opened.'; }
+      L = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+    }
+    audDevList = L.filter(d => d.kind === 'audioinput' && d.deviceId !== 'communications');
+  }
+  function audDevName(d, i) {
+    if (d.deviceId === 'default') return 'The computer\'s default input' + (d.label ? ' (' + d.label.replace(/^Default - /i, '') + ')' : '');
+    return d.label || 'Sound input ' + (i + 1);
+  }
+  async function drawAudDevs() {
+    const box = $('#audDevs'); if (!box) return;
+    await audScan();
+    const A = AUD();
+    const used = d => A.inputs.filter(i => i.dev === d.deviceId || (d.label && i.label === d.label));
+    box.innerHTML = (audDevErr ? `<div class="alert alert-warning py-2 small mb-2">${esc(audDevErr)}</div>` : '') + (audDevList.length ? audDevList.map((d, i) => {
+      const [kind, ic] = d.deviceId === 'default' ? ['Whatever is set as default', 'gear'] : audKind(d.label), u = used(d);
+      return `<div class="adev" data-dev="${esc(d.deviceId)}"><i class="bi bi-${ic}"></i><div class="flex-grow-1"><b>${esc(audDevName(d, i))}</b><small>${esc(kind)}${u.length ? ' · in use: ' + esc(u.map(x => x.name).join(', ')) : ''}</small>
+        <div class="ameter adtest" ${audTest && audTest.dev === d.deviceId ? '' : 'hidden'}><i class="lv"></i><b class="pk"></b><span class="qz"></span></div></div>
+        <button class="btn btn-sm ${audTest && audTest.dev === d.deviceId ? 'btn-primary' : 'btn-outline-secondary'}" data-t="test" title="A meter for this one, to see if the sound comes in here"><i class="bi bi-activity"></i> Test</button>
+        <button class="btn btn-sm btn-outline-primary" data-t="add" title="Add it to the inputs above"><i class="bi bi-plus-lg"></i> Add</button></div>`;
+    }).join('') : (audDevErr ? '' : '<div class="hint">No sound inputs found. Plug in the audio interface or capture card; the list updates by itself.</div>'));
+  }
+  async function audTestOff() { if (!audTest) return; try { audTest.src.disconnect(); audTest.stream.getTracks().forEach(t => t.stop()); } catch (e) {} audTest = null; }
+  async function audTestOn(dev) {
+    const was = audTest && audTest.dev; await audTestOff(); if (was === dev) return drawAudDevs();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: dev }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const ctx = audCtxOn(), src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser(); an.fftSize = 2048; src.connect(an);
+      audTest = { dev, stream, src, an, buf: new Float32Array(2048), db: -100, peak: -100 };
+    } catch (e) { toast('That input could not be opened (in use by another program, or unplugged?)', 'warning'); }
+    drawAudDevs();
+  }
+  setInterval(() => {
+    if (!audTest || !audCtx) return;
+    if (!$('#t-audio').classList.contains('on')) return audTestOff();
+    const [rms, pk] = audDb(audTest); audTest.db = rms; audTest.peak = Math.max(pk, audTest.peak - 1.5);
+    const el = document.querySelector(`#audDevs .adev[data-dev="${CSS.escape(audTest.dev)}"] .adtest`); audMeterSet(el, audTest, AUD());
+  }, 100);
+  $('#audDevs').onclick = e => {
+    const b = e.target.closest('[data-t]'); if (!b) return;
+    const d = audDevList.find(x => x.deviceId === b.closest('.adev').dataset.dev); if (!d) return;
+    if (b.dataset.t === 'test') audTestOn(d.deviceId);
+    else audEdit(null, d);
+  };
+  $('#audDevRef').onclick = drawAudDevs;
+  // plugged in or out: the list updates, a lost input is opened again at once, and a new device is named
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', async () => {
+    const before = new Set(audDevList.map(d => d.deviceId));
+    await audScan();
+    const added = audDevList.filter(d => d.deviceId !== 'default' && !before.has(d.deviceId));
+    if (before.size && added.length) toast('Sound input plugged in: ' + added.map(d => d.label || 'a new input').join(', '), 'info');
+    AUD().inputs.forEach(i => { const o = audS[i.id]; if (!o || o.err) { audClose(i.id); audOpen(i); } });
+    if ($('#t-audio').classList.contains('on')) drawAudDevs();
+  });
   $('#audList').onclick = async e => {
     const b = e.target.closest('[data-a]'); if (!b || b.dataset.a === 'watch') return;
     const id = b.closest('.acard').dataset.id, inp = AUD().inputs.find(x => x.id === id);
