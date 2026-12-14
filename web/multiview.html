@@ -11,6 +11,9 @@
   #bar b { font-size: 13px; }
   #bar .sp { flex: 1; }
   #clock { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 14px; }
+  #bar select { background: #0b0d10; border: 1px solid #3a3f48; color: #ccd; border-radius: 6px; padding: 2px 6px; font: inherit; }
+  .t.big { grid-column: span 2; grid-row: span 2; }
+  .t.empty { border: 2px dashed #262a31; background: transparent; }
   #bar button { background: none; border: 1px solid #3a3f48; color: #ccd; border-radius: 6px; padding: 2px 10px; cursor: pointer; font: inherit; }
   #grid { position: absolute; top: 31px; left: 0; right: 0; bottom: 0; display: grid; gap: 4px; padding: 4px; }
   .t { position: relative; background: #000; border: 3px solid #262a31; border-radius: 6px; overflow: hidden; min-height: 0; }
@@ -29,7 +32,7 @@
 </style>
 </head>
 <body>
-<div id="bar"><b>Multiview</b><span class="sp"></span><span id="clock"></span><button id="fs" title="Full screen (F)">Full screen</button></div>
+<div id="bar"><b>Multiview</b><span class="sp"></span><select id="grid2" title="Grid"></select><span id="clock"></span><button id="fs" title="Full screen (F)">Full screen</button></div>
 <div id="grid"></div>
 <div id="none" hidden>No cameras yet: add them on the Cameras page.</div>
 <script src="common.js"></script>
@@ -38,28 +41,29 @@
   const $ = s => document.querySelector(s);
   await APP.ready;
   let key = '';
-  function cols(n) { return n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4; }
   function draw(s) {
-    const C = (s.settings.cams || []).filter(c => c.dev || c.label), k = C.map(c => c.id + c.dev + c.name).join('|');
+    const C = (s.settings.cams || []).filter(c => c.dev || c.label), plan = APP.mvPlan(C, s), k = plan.g + '|' + plan.list.map(c => c ? c.id + c.dev + c.name : '-').join('|');
+    if (document.activeElement !== $('#grid2')) $('#grid2').value = plan.g;
     $('#none').hidden = !!C.length;
     if (k !== key) {
       key = k;
-      const n = cols(C.length), rows = Math.max(1, Math.ceil(C.length / n));
-      $('#grid').style.gridTemplateColumns = `repeat(${n}, 1fr)`; $('#grid').style.gridTemplateRows = `repeat(${rows}, 1fr)`;
-      $('#grid').innerHTML = C.map((c, i) => `<div class="t" data-id="${c.id}"><video muted autoplay playsinline></video><span class="tal"></span><div class="cap"><i>${i + 1}</i>${APP.esc(c.name)}</div></div>`).join('');
-      document.querySelectorAll('.t').forEach(t => {
+      $('#grid').style.gridTemplateColumns = `repeat(${plan.cols}, 1fr)`; $('#grid').style.gridTemplateRows = `repeat(${plan.rows}, 1fr)`;
+      $('#grid').innerHTML = plan.list.map((c, i) => !c ? '<div class="t empty"></div>' : `<div class="t${plan.big && i === 0 ? ' big' : ''}" data-id="${c.id}"><video muted autoplay playsinline></video><span class="tal"></span><div class="cap"><i>${C.indexOf(c) + 1}</i>${APP.esc(c.name)}</div></div>`).join('');
+      document.querySelectorAll('.t[data-id]').forEach(t => {
         const v = t.querySelector('video'), c = C.find(x => x.id === t.dataset.id);
         APP.camStream(c).then(st => { v.srcObject = st; v.play().catch(() => {}); }).catch(() => t.classList.add('off'));
       });
     }
     const P = s.program.main, V = s.preview.main, has = (m, id) => !!(m && m.type === 'cam' && (m.cams || []).includes(id));
-    document.querySelectorAll('.t').forEach(t => {
+    document.querySelectorAll('.t[data-id]').forEach(t => {
       const on = has(P, t.dataset.id), pv = !on && has(V, t.dataset.id);
       t.classList.toggle('on', on); t.classList.toggle('pv', pv);
       t.querySelector('.tal').textContent = on ? 'LIVE' : pv ? 'PREVIEW' : '';
     });
   }
   setInterval(() => document.querySelectorAll('.t.off').forEach(t => { const c = (APP.state.settings.cams || []).find(x => x.id === t.dataset.id), v = t.querySelector('video'); APP.camStream(c).then(st => { t.classList.remove('off'); v.srcObject = st; v.play().catch(() => {}); }).catch(() => {}); }), 4000);
+  $('#grid2').innerHTML = APP.MVGRIDS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+  $('#grid2').onchange = () => APP.change(s => { s.settings.mv = Object.assign({}, s.settings.mv, { grid: $('#grid2').value }); });
   APP.onState(draw);
   const fs = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
   $('#fs').onclick = fs;

@@ -64,6 +64,10 @@
   // ---------- tabs
   const tab = name => { $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name)); $$('.tab').forEach(t => t.classList.toggle('on', t.id === 't-' + name)); store.set('tab', name); };
   $$('#tabs button').forEach(b => b.onclick = () => tab(b.dataset.tab));
+  // Settings: the links at the top scroll to their section
+  $('#setNav').onclick = e => { const a = e.target.closest('a'); if (!a) return; e.preventDefault(); const t = $(a.getAttribute('href')); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); $$('#setNav a').forEach(x => x.classList.toggle('on', x === a)); };
+  // Designs is in Settings now (it was a page of its own)
+  if (store.get('tab') === 'design') { store.set('tab', 'settings'); setTimeout(() => { const d = $('#designs'); if (d) d.scrollIntoView(); }, 300); }
   tab(store.get('tab', 'dash'));
   if (!$('.tab.on')) tab('lyrics');
 
@@ -2044,16 +2048,20 @@
   // --- the multiview: every camera live; click = pick it (layouts, PTZ), double-click = out full screen
   let camKey = '';
   function drawCamMulti(s) {
-    const box = $('#camMulti'), C = (s.settings.cams || []).filter(hasPic), k = C.map(c => c.id + c.dev + c.name).join('|');
+    const box = $('#camMulti'), C = (s.settings.cams || []).filter(hasPic), plan = APP.mvPlan(C, s);
+    const k = plan.g + '|' + plan.list.map(c => c ? c.id + c.dev + c.name : '-').join('|');
+    if ($('#mvGridSel') && document.activeElement !== $('#mvGridSel')) $('#mvGridSel').value = plan.g;
     if (k !== camKey) {
       camKey = k;
-      box.innerHTML = C.length ? C.map((c, i) => `<div class="camtile" data-id="${c.id}" title="Click: pick this camera. Double-click: out full screen.">
+      box.classList.toggle('fixed', plan.g !== 'auto');
+      box.style.gridTemplateColumns = plan.g === 'auto' ? '' : `repeat(${plan.cols}, 1fr)`;
+      box.innerHTML = C.length ? plan.list.map((c, i) => !c ? '<div class="camtile empty"></div>' : `<div class="camtile${plan.big && i === 0 ? ' big' : ''}" data-id="${c.id}" title="Click: pick this camera. Double-click: out full screen.">
           <video muted autoplay playsinline></video><span class="camtal"></span>
-          <div class="camcap"><b>${i + 1}</b> ${esc(c.name)}${c.ptz && c.ptz.ip ? ' <i class="bi bi-joystick" title="PTZ"></i>' : ''}</div>
+          <div class="camcap"><b>${C.indexOf(c) + 1}</b> ${esc(c.name)}${c.ptz && c.ptz.ip ? ' <i class="bi bi-joystick" title="PTZ"></i>' : ''}</div>
           <div class="cambtn"><button class="btn btn-sm btn-outline-light" data-a="pv" title="Full screen in Preview"><i class="bi bi-eye"></i></button><button class="btn btn-sm btn-danger" data-a="out" title="Full screen out now"><i class="bi bi-play-fill"></i></button></div>
         </div>`).join('')
         : '<div class="camnone"><i class="bi bi-camera-video-off"></i><b>No cameras yet</b><span>Press <b>Add a camera</b>: a USB camera, an HDMI / SDI capture card, or a virtual camera (NDI, OBS Virtual Camera).</span></div>';
-      $$('#camMulti .camtile').forEach(t => {
+      $$('#camMulti .camtile[data-id]').forEach(t => {
         const c = camById(t.dataset.id), v = t.querySelector('video');
         APP.camStream(c).then(st => { v.srcObject = st; v.play().catch(() => {}); }).catch(() => t.classList.add('off'));
       });
@@ -2265,6 +2273,8 @@
   camFold(store.get('camFold', false) && !['mview', 'ptz'].some(t => $('#t-' + t).classList.contains('on')));
   if (camTabOn()) drawCams(APP.state);
   // Multiview in its own window, to drag onto another monitor (the app makes it; in a browser, a pop-up)
+  $('#mvGridSel').innerHTML = APP.MVGRIDS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+  $('#mvGridSel').onchange = () => APP.change(s => { s.settings.mv = Object.assign({}, s.settings.mv, { grid: $('#mvGridSel').value }); });
   $('#mvPop').onclick = async () => { const r = await APP.post('/__multiview'); if (!r || !r.ok) window.open('multiview.html', 'ihmultiview', 'width=1280,height=720'); };
 
   // ---------- Dashboard: every input as a card: what it shows (on the hall screen, in Preview, or ready), its overlay,
@@ -2273,13 +2283,18 @@
     ['lyrics', 'Lyrics', 'music-note-beamed', 'lyrics'], ['bible', 'Bible', 'book', 'bible'], ['pres', 'Slides', 'easel2', 'pres'],
     ['announce', 'Announcement', 'megaphone', 'announce'], ['graphics', 'Graphics', 'window-fullscreen', 'graphics'],
     ['lt', 'Lower third', 'person-badge', 'lt'], ['ticker', 'Ticker', 'newspaper', 'ticker'], ['bug', 'Logo bug', 'patch-check', 'anim'],
-    ['spin', 'Spinning logo', 'arrow-repeat', 'anim'], ['bg', 'Background', 'image', 'bg'], ['video', 'Video', 'film', 'video'], ['music', 'Music', 'music-note-list', 'music'],
+    ['spin', 'Spinning logo', 'arrow-repeat', 'anim'], ['cams', 'Camera', 'camera-video', 'cams'], ['layouts', 'Layout', 'columns-gap', 'layouts'], ['bg', 'Background', 'image', 'bg'], ['video', 'Video', 'film', 'video'], ['music', 'Music', 'music-note-list', 'music'],
   ];
   // what a card shows: { st: 'on' | 'pv' | '', text, sub, img, dark }
   function dashOf(sec, s) {
     const pg = s.program.main, pv = s.preview.main;
     const main = t => isT(pg, t) ? ['on', pg] : isT(pv, t) ? ['pv', pv] : ['', null];
     const ovAt = (L, k) => L.findIndex(o => o && o.kind === k);
+    if (sec === 'cams' || sec === 'layouts') {
+      const want = m => isT(m, 'cam') && (m.layout === 'full') === (sec === 'cams'), m = want(pg) ? pg : want(pv) ? pv : null, st = m ? (m === pg ? 'on' : 'pv') : '';
+      if (sec === 'cams') { const c = camById(m ? m.cams[0] : camSel) || picCams()[0]; return c ? { st, cam: c, text: c.name, sub: m ? '' : 'Picked' } : { st, text: 'Add a camera', big: 'camera-video' }; }
+      return { st, big: 'columns-gap', text: m ? camDesc(m) : (LAYS.find(l => l[0] === CL.lay) || LAYS[0])[1], sub: m ? '' : 'Ready' };
+    }
     if (OVDEF[sec] != null) {
       const a = ovAt(s.program.ov, sec), b = ovAt(s.preview.ov, sec), o = a >= 0 ? s.program.ov[a] : b >= 0 ? s.preview.ov[b] : null;
       const at = a >= 0 ? a + 1 : b >= 0 ? b + 1 : 0, st = a >= 0 ? 'on' : b >= 0 ? 'pv' : '';
@@ -2330,7 +2345,9 @@
       c.querySelector('.dst').textContent = d.st === 'on' ? (sec === 'music' || sec === 'video' ? 'PLAYING' : 'ON THE HALL SCREEN') : d.st === 'pv' ? 'IN PREVIEW' : '';
       const im = c.querySelector('.dimg');
       im.style.backgroundImage = d.img ? `url("${d.img}")` : ''; im.classList.toggle('contain', !!d.contain); c.querySelector('.dthumb').classList.toggle('dark', !!d.dark);
-      im.innerHTML = !d.img && d.big ? `<i class="bi bi-${d.big}"></i>` : '';
+if (d.cam) {
+        if (im.dataset.cam !== d.cam.id) { im.dataset.cam = d.cam.id; im.innerHTML = '<video muted autoplay playsinline style="width:100%;height:100%;object-fit:cover"></video>'; const v = im.firstChild; APP.camStream(d.cam).then(st => { v.srcObject = st; v.play().catch(() => {}); }).catch(() => {}); }
+      } else { im.dataset.cam = '';       im.innerHTML = !d.img && d.big ? `<i class="bi bi-${d.big}"></i>` : ''; }
       c.querySelector('.dtxt b').textContent = d.text || ''; c.querySelector('.dtxt small').textContent = d.sub || '';
       if (OVDEF[sec] != null) {
         const n = d.at || ovCh(sec), sel = c.querySelector('.dovsel');
@@ -2383,6 +2400,11 @@
     ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => ['Backgrounds', 'bg' + n, 'Background ' + n + ' to Preview', ['F' + n], () => bgs[n - 1] && bgPreview(bgs[n - 1].b)]),
     ['Rundown', 'rdNext', 'Rundown: next to Preview', [], () => $('#rdNext').click()],
     ['Rundown', 'rdGo', 'Rundown: Go', [], () => $('#rdGo').click()],
+    ['Cameras', 'camPick', 'The picked camera, full screen, to Preview', ['V'], () => camPick()],
+    ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => ['Cameras', 'cam' + n, 'Camera ' + n + ' full screen to Preview', [], () => { const c = picCams()[n - 1]; if (c) camFull(c.id, false); }]),
+    ...LAYS.filter(l => l[0] !== 'full').map(([k, t]) => ['Layouts', 'lay-' + k, t + ' to Preview', [], () => { CL.lay = k; camSave(); camPv(); }]),
+    ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => ['PTZ', 'ptzcam' + n, 'Pick PTZ Cam ' + n, [], () => { const c = ptzList().find(x => x.ptz.ctl === n); if (c) ptzPick(c.id); }]),
+    ...Array.from({ length: 16 }, (_, i) => i + 1).map(n => ['PTZ', 'ptzp' + n, 'Preset ' + n + ' (the picked PTZ camera)', [], () => ptzPreset(n)]),
   ].map(([group, id, label, def, run]) => ({ group, id, label, def, run }));
   const keysOf = (a, s) => { const k = ((s || APP.state).settings.keys || {})[a.id]; return Array.isArray(k) ? k : a.def; };
   // the key pressed, as a name ("Ctrl+Shift+K"); the number row and the number pad are the same; letters by position

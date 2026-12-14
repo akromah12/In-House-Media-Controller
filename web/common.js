@@ -84,6 +84,19 @@
     })().catch(e => { delete camS[k]; throw e; });
     return camS[k];
   };
+  // Multiview (Cameras › Multiview and its window): the grid picked, or Automatic (by how many cameras there are).
+  // "1 big + 5": the camera on the hall screen is the big one. Fixed grids keep their empty boxes.
+  A.MVGRIDS = [['auto', 'Automatic'], ['1x2', '2 side by side'], ['2x2', '2 × 2'], ['3x3', '3 × 3'], ['4x4', '4 × 4'], ['big', '1 big + 5']];
+  A.mvPlan = (C, s) => {
+    const g = (s.settings.mv && s.settings.mv.grid) || 'auto', pad = (L, m) => L.slice(0, m).concat(Array(Math.max(0, m - L.length)).fill(null));
+    let L = C.slice();
+    if (g === 'big') { const P = s.program.main, live = P && P.type === 'cam' && (P.cams || [])[0], i = L.findIndex(c => c.id === live); if (i > 0) L.unshift(L.splice(i, 1)[0]); return { g, cols: 3, rows: 3, big: true, list: pad(L, 6) }; }
+    if (g === '1x2') return { g, cols: 2, rows: 1, list: pad(L, 2) };
+    const k = { '2x2': 2, '3x3': 3, '4x4': 4 }[g];
+    if (k) return { g, cols: k, rows: k, list: pad(L, k * k) };
+    const c = L.length <= 1 ? 1 : L.length <= 4 ? 2 : L.length <= 9 ? 3 : 4;
+    return { g: 'auto', cols: c, rows: Math.max(1, Math.ceil(L.length / c)), list: L };
+  };
   A.post = (url, body) => fetch(url, { method: 'POST', headers: { 'X-App': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then(r => r.json()).catch(() => ({}));
   A.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
