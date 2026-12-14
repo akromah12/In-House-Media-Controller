@@ -5,6 +5,6 @@
   <key>NSCameraUsageDescription</key>
   <string>The Cameras page shows your cameras on the hall screen.</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Cameras can bring their sound with them.</string>
+  <string>The Audio page measures the sound coming in (the mixer feed, microphones) to warn when there is no sound.</string>
 </dict>
 </plist>
