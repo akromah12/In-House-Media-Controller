@@ -68,11 +68,17 @@
   if (!$('.tab.on')) tab('lyrics');
 
   // ---------- describe what is up
+  // a camera item (Cameras page); a function declaration, so the status line can use it before the Cameras code has run
+  function camDesc(m) {
+    const C = APP.state.settings.cams || [], L = { pip: 'Picture in picture', side: 'Camera + slides / words', two: 'Two cameras', quad: 'Multiview' };
+    return (L[m.layout] ? L[m.layout] + ': ' : '') + (m.cams || []).map(id => (C.find(c => c.id === id) || {}).name || 'Camera').join(' + ') + (m.with ? ' with ' + what(m.with) : '');
+  }
   const what = m => !m ? '' : m.type === 'lyrics' ? 'Lyrics' + (APP.state.settings.lyrics !== 'ld' && APP.state.live ? ': ' + String(APP.state.live.song).split('/').pop() : '') + (m.layout === 'lt' ? ' (lower third)' : '')
     : m.type === 'bible' ? (m.follow ? 'Bible: follows BibleShow' : 'Bible: ' + (m.ref || '')) + (m.layout === 'lt' ? ' (lower third)' : '')
     : m.type === 'announce' ? 'Announcement: ' + ((m.fields || {}).headline || '')
     : m.type === 'screen' ? 'Graphic: ' + (m.label || m.name)
-    : m.type === 'slide' ? m.deck + ': slide ' + (m.index + 1) + ' of ' + m.count : m.type;
+    : m.type === 'slide' ? m.deck + ': slide ' + (m.index + 1) + ' of ' + m.count
+    : m.type === 'cam' ? 'Camera: ' + camDesc(m) : m.type;
 
   // ---------- state to buttons
   let last = store.get('lastWords', 'lyrics');   // A: the last of Lyrics / Bible
@@ -1145,15 +1151,16 @@
     const first = $('#kjList .it'); if (first) { first.click(); return Promise.resolve(); }
     $('#kjQ').focus(); toast('Find a verse first', 'info'); return null;
   };
-  const MAIN = { lyrics: { pv: () => lyrics(), t: 'lyrics' }, bible: { pv: biblePreview, t: 'bible' }, pres: { pv: () => pres(), t: 'slide' }, announce: { pv: anPreview, t: 'announce' }, graphics: { pv: () => scPreview(), t: 'screen' } };
+  const MAIN = { lyrics: { pv: () => lyrics(), t: 'lyrics' }, bible: { pv: biblePreview, t: 'bible' }, pres: { pv: () => pres(), t: 'slide' }, announce: { pv: anPreview, t: 'announce' }, graphics: { pv: () => scPreview(), t: 'screen' }, cams: { pv: () => camPick(), t: 'cam', is: m => isT(m, 'cam') && m.layout === 'full' }, layouts: { pv: () => camPv(), t: 'cam', is: m => isT(m, 'cam') && m.layout !== 'full' } };
   const isT = (m, t) => !!(m && m.type === t);
   const secOut = async sec => {
     const S = MAIN[sec];
-    if (!isT(APP.state.preview.main, S.t)) { const r = S.pv(); if (!r) return; await r; }
-    if (!isT(APP.state.preview.main, S.t)) return;
+    const ok = m => S.is ? S.is(m) : isT(m, S.t);
+    if (!ok(APP.state.preview.main)) { const r = S.pv(); if (!r) return; await r; }
+    if (!ok(APP.state.preview.main)) return;
     return APP.change(s => { s.program.main = liveMain(s.preview.main); s.program.words = true; });
   };
-  const secHide = sec => APP.change(s => { if (isT(s.program.main, MAIN[sec].t)) s.program.main = null; });
+  const secHide = sec => APP.change(s => { const S = MAIN[sec]; if (S.is ? S.is(s.program.main) : isT(s.program.main, S.t)) s.program.main = null; });
   const bgOut = () => APP.change(s => { if (!s.preview.bg) return; s.program.bg = s.preview.bg; s.preview.bg = null; vstart(s, s.program.bg); if (s.settings.stinger) s.fx = { kind: 'stinger', id: Date.now() }; });
   $$('.pob').forEach(p => {
     const sec = p.dataset.sec, ov = OVDEF[sec] != null;
@@ -1178,6 +1185,7 @@
     else if (sec === 'bg') { on = false; pv = !!s.preview.bg; }
     else if (sec === 'video') { on = !!vLive(s); pv = !!(s.preview.bg && s.preview.bg.kind === 'video'); }
     else if (sec === 'music') { on = !!(s.music && !s.music.paused); pv = !!s.preview.music; }
+    else if (sec === 'cams' || sec === 'layouts') { const f = m => isT(m, 'cam') && (m.layout === 'full') === (sec === 'cams'); on = f(s.program.main); pv = f(s.preview.main); }
     else { on = isT(s.program.main, MAIN[sec].t); pv = isT(s.preview.main, MAIN[sec].t); }
     st.className = 'st' + (on ? ' on' : pv ? ' pv' : '');
     st.textContent = on ? (sec === 'music' ? 'Playing' : 'On the hall screen') : pv ? (sec === 'music' ? 'Ready' : 'In Preview') : '';
@@ -1229,7 +1237,7 @@
   APP.onState(s => { $('#lyAutoBox').style.display = s.settings.lyrics === 'ld' ? 'none' : ''; });
 
   // ---------- program rundown: cues made from Preview; Next = the next cue to Preview, Go = Take
-  const rdIcon = c => { const m = c.main; if (!m && c.music) return 'music-note-list'; if (!m && c.bg && c.bg.kind === 'video') return 'film'; return m ? ({ lyrics: 'music-note-beamed', bible: 'book', slide: 'easel2', announce: 'megaphone', screen: 'window-fullscreen' })[m.type] || 'collection-play'
+  const rdIcon = c => { const m = c.main; if (!m && c.music) return 'music-note-list'; if (!m && c.bg && c.bg.kind === 'video') return 'film'; return m ? ({ lyrics: 'music-note-beamed', bible: 'book', slide: 'easel2', announce: 'megaphone', screen: 'window-fullscreen', cam: 'camera-video' })[m.type] || 'collection-play'
     : (c.ov || []).some(Boolean) ? ({ lt: 'person-badge', ticker: 'newspaper', bug: 'stars', spin: 'stars' })[(c.ov || []).find(Boolean).kind] : c.bg ? 'image' : 'dot'; };
   const rdDesc = c => [c.main ? what(c.main) : '', ...(c.ov || []).map((o, i) => o ? (c.lt && !c.at ? (LTKN[c.lt.kind] || 'Lower third') + ' (its overlay)' : 'Overlay ' + (i + 1) + ': ' + OVNAME[o.kind]) : '').filter(Boolean), c.music ? 'Music: ' + c.music.name : '', c.bg ? 'Background: ' + (c.bg.name || c.bg.kind) : ''].filter(Boolean).join(' · ');
   let rdAt = store.get('rdAt', -1), rdLive = store.get('rdLive', -1);
@@ -1280,6 +1288,7 @@
       ['Announcements', (s.annList || []).map(f => [anLabel(f), () => ({ label: anLabel(f), cue: { main: anMain(f) } })])],
       ['Graphics', SCREENS.map(([n, t]) => [t, async () => { await scLoad(n); return { label: scName(n), cue: { main: scMain(n) } }; }])],
       ['Videos', vItems().map(v => [v.name, () => ({ label: v.name, cue: { bg: vBg(v) } })])],
+      ['Cameras', [...picCams().map(c => [c.name + ' (full screen)', () => ({ label: c.name, cue: { main: camMainOf('full', [c.id]) } })]), ...(picCams().length ? LAYS.filter(l => l[0] !== 'full').map(l => ['Layout: ' + l[1], () => { const m = camMainOf(l[0], camSlots()); return { label: camDesc(m), cue: { main: m } }; }]) : [])]],
       ['Music', mItems().map(m => [m.name, () => ({ label: m.name, cue: { music: m } })])],
     ];
     return g.filter(x => x[1].length);
@@ -1992,6 +2001,271 @@
     if (pv && pv.type === 'bible' && pv.at) return verseStep(n);
     if (s.settings.lyrics !== 'ld' && s.live) return lineStep(n);
   };
+
+  // ---------- Cameras: every camera live (multiview), layouts for the hall screen, and PTZ.
+  // settings.cams (shared, so every screen finds the same camera): { id, name, dev, label, ptz: { brand, via, ip, port, addr, base } }.
+  // A camera on the hall screen is a main item: { type: 'cam', layout, cams: [ids], pos, size, with: the content shown beside it }
+  const LAYS = [['full', 'Full screen', 'fullscreen', 1], ['pip', 'Picture in picture', 'pip', 1], ['side', 'Camera + slides / words', 'layout-split', 1],
+    ['two', 'Two cameras', 'columns', 2], ['quad', 'Multiview (4 cameras)', 'grid', 4]];
+  const cams = () => APP.state.settings.cams || [];
+  const hasPic = c => !!(c.dev || c.label);   // a PTZ camera can be control only (its picture goes to the mixer)
+  const picCams = () => cams().filter(hasPic);
+  let CL = Object.assign({ lay: 'full', slots: [], with: 'program', pos: 'br', size: 30 }, store.get('camLay', {}));
+  let camSel = store.get('camSel', '');
+  const camSave = () => store.set('camLay', CL);
+  const camName = id => (cams().find(c => c.id === id) || {}).name || 'Camera';
+  const camById = id => cams().find(c => c.id === id);
+  // the cameras the layout uses: slot 1 is the camera picked in the multiview
+  function camSlots() {
+    const C = picCams(), n = (LAYS.find(l => l[0] === CL.lay) || LAYS[0])[3];
+    if (camById(camSel)) CL.slots[0] = camSel;
+    const out = [];
+    for (let i = 0; i < n; i++) { let id = CL.slots[i]; if (!camById(id) || out.includes(id) && !CL.slots.includes(id)) id = (C.find(c => !out.includes(c.id)) || {}).id; if (id) out.push(id); }
+    return out;
+  }
+  // what goes with the camera in Picture in picture / Camera + slides: what is on the hall screen now, or in Preview
+  function camWith() {
+    const s = APP.state; let m = CL.with === 'preview' ? s.preview.main : CL.with === 'program' ? s.program.main : null;
+    if (m && m.type === 'cam') m = m.with || null;
+    return clone(m);
+  }
+  const camMainOf = (lay, ids) => ({ type: 'cam', layout: lay, cams: ids, pos: CL.pos, size: CL.size, with: lay === 'pip' || lay === 'side' ? camWith() : null });
+  function camPv() {
+    if (!cams().length) { tab('cams'); toast('Add a camera first', 'info'); return null; }
+    return toPreview(camMainOf(CL.lay, camSlots()));
+  }
+  // the picked camera full screen in Preview (Cameras page, V)
+  function camPick() {
+    const C = picCams(); if (!C.length) { tab('cams'); toast('Add a camera first', 'info'); return null; }
+    return toPreview(camMainOf('full', [(camById(camSel) || C[0]).id]));
+  }
+  const camFull = (id, out) => APP.change(s => { const m = camMainOf('full', [id]); if (out) { s.program.main = m; s.program.words = true; } else s.preview.main = m; });
+
+  // --- the multiview: every camera live; click = pick it (layouts, PTZ), double-click = out full screen
+  let camKey = '';
+  function drawCamMulti(s) {
+    const box = $('#camMulti'), C = (s.settings.cams || []).filter(hasPic), k = C.map(c => c.id + c.dev + c.name).join('|');
+    if (k !== camKey) {
+      camKey = k;
+      box.innerHTML = C.length ? C.map((c, i) => `<div class="camtile" data-id="${c.id}" title="Click: pick this camera. Double-click: out full screen.">
+          <video muted autoplay playsinline></video><span class="camtal"></span>
+          <div class="camcap"><b>${i + 1}</b> ${esc(c.name)}${c.ptz && c.ptz.ip ? ' <i class="bi bi-joystick" title="PTZ"></i>' : ''}</div>
+          <div class="cambtn"><button class="btn btn-sm btn-outline-light" data-a="pv" title="Full screen in Preview"><i class="bi bi-eye"></i></button><button class="btn btn-sm btn-danger" data-a="out" title="Full screen out now"><i class="bi bi-play-fill"></i></button></div>
+        </div>`).join('')
+        : '<div class="camnone"><i class="bi bi-camera-video-off"></i><b>No cameras yet</b><span>Press <b>Add a camera</b>: a USB camera, an HDMI / SDI capture card, or a virtual camera (NDI, OBS Virtual Camera).</span></div>';
+      $$('#camMulti .camtile').forEach(t => {
+        const c = camById(t.dataset.id), v = t.querySelector('video');
+        APP.camStream(c).then(st => { v.srcObject = st; v.play().catch(() => {}); }).catch(() => t.classList.add('off'));
+      });
+    }
+    const P = s.program.main, V = s.preview.main;
+    $$('#camMulti .camtile').forEach(t => {
+      const id = t.dataset.id, on = !!(P && P.type === 'cam' && P.cams.includes(id)), pv = !!(V && V.type === 'cam' && V.cams.includes(id));
+      t.classList.toggle('on', on); t.classList.toggle('pv', !on && pv); t.classList.toggle('sel', id === camSel);
+      t.querySelector('.camtal').textContent = on ? 'LIVE' : pv ? 'PREVIEW' : '';
+    });
+  }
+  // a camera that was not there (unplugged, still starting) is tried again every few seconds
+  setInterval(() => $$('#camMulti .camtile.off').forEach(t => { const c = camById(t.dataset.id), v = t.querySelector('video'); APP.camStream(c).then(st => { t.classList.remove('off'); v.srcObject = st; v.play().catch(() => {}); }).catch(() => {}); }), 4000);
+  $('#camMulti').onclick = e => {
+    const t = e.target.closest('.camtile'); if (!t) return;
+    const a = e.target.closest('[data-a]');
+    if (a) return camFull(t.dataset.id, a.dataset.a === 'out');
+    camSel = t.dataset.id; store.set('camSel', camSel); camSlots(); camSave(); drawCams(APP.state);
+  };
+  $('#camMulti').ondblclick = e => { const t = e.target.closest('.camtile'); if (t && !e.target.closest('[data-a]')) camFull(t.dataset.id, true); };
+
+  // --- layouts
+  $('#camLays').innerHTML = LAYS.map(([k, t, ic]) => `<button class="btn btn-sm btn-outline-secondary" data-l="${k}"><i class="bi bi-${ic}"></i> ${t}</button>`).join('');
+  $('#camLays').onclick = e => { const b = e.target.closest('[data-l]'); if (!b) return; CL.lay = b.dataset.l; camSave(); drawCams(APP.state); camPv(); };
+  $('#camWith').onchange = () => { CL.with = $('#camWith').value; camSave(); camPv(); };
+  $('#camPos').onchange = () => { CL.pos = $('#camPos').value; camSave(); camPv(); };
+  $('#camSize').onchange = () => { CL.size = +$('#camSize').value; camSave(); camPv(); };
+  $('#camSlots').onchange = e => { const sel = e.target.closest('select'); if (!sel) return; const i = +sel.dataset.i; CL.slots[i] = sel.value; if (i === 0) { camSel = sel.value; store.set('camSel', camSel); } camSave(); drawCams(APP.state); camPv(); };
+  function drawCams(s) {
+    drawCamMulti(s);
+    $$('#camLays [data-l]').forEach(b => { b.classList.toggle('btn-primary', b.dataset.l === CL.lay); b.classList.toggle('btn-outline-secondary', b.dataset.l !== CL.lay); });
+    const C = (s.settings.cams || []).filter(hasPic), ids = camSlots();
+    $('#camSlots').innerHTML = ids.map((id, i) => `<label class="input-group input-group-sm w-auto"><span class="input-group-text">${ids.length > 1 ? 'Camera ' + (i + 1) : 'Camera'}</span><select class="form-select form-select-sm" data-i="${i}">${C.map(c => `<option value="${c.id}" ${c.id === id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>`).join('');
+    $('#camWithBox').style.display = CL.lay === 'pip' || CL.lay === 'side' ? 'flex' : 'none';
+    $('#camPipBox').style.display = CL.lay === 'pip' ? 'flex' : 'none';
+    $('#camWith').value = CL.with; $('#camPos').value = CL.pos; $('#camSize').value = CL.size;
+    drawCamList(s); drawPtz();
+  }
+
+  // --- the cameras: add, change, remove
+  async function camDevices() {
+    if (!navigator.mediaDevices) return [];
+    try { const st = await navigator.mediaDevices.getUserMedia({ video: true }); st.getTracks().forEach(t => t.stop()); } catch (e) {}
+    return (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter(d => d.kind === 'videoinput');
+  }
+  const PTZB = { '': 'Not a PTZ camera', fomako: 'FoMaKo', ptzoptics: 'PTZOptics', sony: 'Sony', other: 'Other brand' };
+  const PTZV = { 'visca-raw': ['VISCA UDP (most cameras)', 1259], 'visca-tcp': ['VISCA TCP', 5678], 'visca-udp': ['VISCA over IP (Sony)', 52381], http: ['HTTP-CGI (PTZOptics-style)', 80] };
+  const PTZBV = { fomako: 'visca-raw', ptzoptics: 'visca-raw', sony: 'visca-udp', other: 'visca-raw' };
+  async function camEdit(c) {
+    const devs = await camDevices(), p = (c && c.ptz) || {};
+    const opt = (o, v) => Object.entries(o).map(([k, t]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${Array.isArray(t) ? t[0] : t}</option>`).join('');
+    const r = await Swal.fire({
+      title: c ? 'Camera: ' + esc(c.name) : 'Add a camera', showCancelButton: true, confirmButtonText: c ? 'Save' : 'Add', reverseButtons: true, width: 560,
+      html: `<div class="text-start camform">
+        <label>Name <input id="ceName" class="form-control form-control-sm" value="${esc(c ? c.name : 'Cam ' + (cams().length + 1))}"></label>
+        <label>Camera on this computer <select id="ceDev" class="form-select form-select-sm">${devs.length ? devs.map((d, i) => `<option value="${esc(d.deviceId)}" data-l="${esc(d.label)}" ${c && (d.deviceId === c.dev || d.label === c.label) ? 'selected' : ''}>${esc(d.label || 'Camera ' + (i + 1))}</option>`).join('') : ''}<option value="" ${c && !c.dev ? 'selected' : ''}>No picture here (PTZ control only)</option></select></label>
+        ${devs.length ? '' : '<p class="hint">Plug in a USB camera or an HDMI / SDI capture card (or start a virtual camera: NDI Webcam, OBS Virtual Camera), then open this again.</p>'}
+        <label>PTZ <select id="ceBrand" class="form-select form-select-sm">${opt(PTZB, p.brand || '')}</select></label>
+        <div id="cePtz" class="row g-2">
+          <label class="col-7">Controlled by <select id="ceVia" class="form-select form-select-sm">${opt(PTZV, p.via || 'visca-raw')}</select></label>
+          <label class="col-5">VISCA address <input id="ceAddr" type="number" min="1" max="7" class="form-control form-control-sm" value="${p.addr || 1}"></label>
+          <label class="col-7">IP address <input id="ceIp" class="form-control form-control-sm" placeholder="192.168.1.50" value="${esc(p.ip || '')}"></label>
+          <label class="col-5">Port <input id="cePort" type="number" class="form-control form-control-sm" placeholder="${PTZV[p.via || 'visca-raw'][1]}" value="${p.port || ''}"></label>
+          <label class="col-7">Preset 1 is the camera's <select id="ceBase" class="form-select form-select-sm"><option value="1" ${p.base !== 0 ? 'selected' : ''}>memory 1 (FoMaKo, PTZOptics, most joysticks)</option><option value="0" ${p.base === 0 ? 'selected' : ''}>memory 0 (Sony)</option></select></label>
+          <label class="col-5">Cam number on your controller <input id="ceCtl" type="number" min="1" max="99" class="form-control form-control-sm" value="${p.ctl || (cams().filter(x => x.ptz && x.id !== (c && c.id)).length + 1)}"></label>
+          <p class="hint col-12 m-0">Use the same way in as your camera controller (a FoMaKo joystick: VISCA UDP, 1259). The app and the controller can both drive the camera: a preset saved on one is called by the same number on the other, and Cam 1, Cam 2… here are the controller's camera keys.</p>
+        </div></div>`,
+      didOpen: () => {
+        const sync = () => { $('#cePtz').style.display = $('#ceBrand').value ? '' : 'none'; $('#cePort').placeholder = PTZV[$('#ceVia').value][1]; };
+        $('#ceBrand').onchange = () => { const b = $('#ceBrand').value; if (PTZBV[b]) $('#ceVia').value = PTZBV[b]; if (b) $('#ceBase').value = b === 'sony' ? '0' : '1'; sync(); };
+        $('#ceVia').onchange = sync; sync();
+      },
+      preConfirm: () => {
+        const o = $('#ceDev').selectedOptions[0], brand = $('#ceBrand').value, ip = $('#ceIp').value.trim();
+        if (brand && ip && !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) { Swal.showValidationMessage('Type the camera\'s IP address, like 192.168.1.50'); return false; }
+        return { name: $('#ceName').value.trim() || 'Camera', dev: o ? o.value : '', label: o ? o.dataset.l || '' : '',
+          ptz: brand ? { brand, via: $('#ceVia').value, ip, port: +$('#cePort').value || 0, addr: +$('#ceAddr').value || 1, base: +$('#ceBase').value, ctl: +$('#ceCtl').value || 1, names: (p && p.names) || {} } : null };
+      },
+    });
+    if (!r.isConfirmed) return;
+    const id = c ? c.id : 'c' + Date.now().toString(36);
+    await APP.change(s => { s.settings.cams = s.settings.cams || []; const i = s.settings.cams.findIndex(x => x.id === id); const v = Object.assign({ id }, r.value); if (i >= 0) s.settings.cams[i] = v; else s.settings.cams.push(v); });
+    if (!c) { camSel = id; store.set('camSel', id); }
+    drawCams(APP.state);
+  }
+  function drawCamList(s) {
+    const C = s.settings.cams || [];
+    $('#camList').innerHTML = C.map((c, i) => `<div class="camrow${c.id === camSel ? ' sel' : ''}" data-id="${c.id}"><b>${i + 1}</b><i class="bi bi-camera-video"></i><div class="flex-grow-1"><div>${esc(c.name)}</div><small class="text-body-secondary">${esc(c.label || 'the computer\'s camera')}${c.ptz ? ' · PTZ ' + esc(PTZB[c.ptz.brand] || '') + (c.ptz.ip ? ' ' + esc(c.ptz.ip) : ' (no IP yet)') : ''}</small></div>
+      <button class="btn btn-sm btn-outline-secondary" data-a="up" title="Move up" ${i ? '' : 'disabled'}><i class="bi bi-arrow-up"></i></button>
+      <button class="btn btn-sm btn-outline-secondary" data-a="edit" title="Settings"><i class="bi bi-gear"></i></button>
+      <button class="btn btn-sm btn-outline-danger" data-a="del" title="Remove"><i class="bi bi-trash"></i></button></div>`).join('');
+  }
+  $('#camAdd').onclick = () => camEdit(null);
+  $('#camList').onclick = async e => {
+    const row = e.target.closest('.camrow'), b = e.target.closest('[data-a]');
+    if (row && !b) { camSel = row.dataset.id; store.set('camSel', camSel); return drawCams(APP.state); }
+    if (!b) return;
+    const id = b.closest('.camrow').dataset.id, c = camById(id);
+    if (b.dataset.a === 'edit') return camEdit(c);
+    if (b.dataset.a === 'up') return APP.change(s => { const L = s.settings.cams, i = L.findIndex(x => x.id === id); if (i > 0) L.splice(i - 1, 0, L.splice(i, 1)[0]); });
+    if (b.dataset.a === 'del' && await ask('Remove ' + c.name + '?', 'It comes off the hall screen if it is up.', 'Remove'))
+      APP.change(s => { s.settings.cams = s.settings.cams.filter(x => x.id !== id); ['program', 'preview'].forEach(k => { const m = s[k].main; if (m && m.type === 'cam' && m.cams.includes(id)) s[k].main = null; }); });
+  };
+
+  // --- PTZ: the picked camera; hold an arrow / zoom, recall or save presets 1-8 (sent by the app to the camera, ptz.rs)
+  const hx = n => ('0' + Math.max(0, Math.min(255, n)).toString(16)).slice(-2);
+  const DIRS = { ul: ['01', '01', 'leftup'], u: ['03', '01', 'up'], ur: ['02', '01', 'rightup'], l: ['01', '03', 'left'], r: ['02', '03', 'right'], dl: ['01', '02', 'leftdown'], d: ['03', '02', 'down'], dr: ['02', '02', 'rightdown'] };
+  let ptzSpeed = store.get('ptzSpeed', 5), ptzSaving = false, ptzErr = 0;
+  async function ptzSend(c, body) {
+    const p = c.ptz, r = await APP.post('/__ptz', Object.assign({ proto: p.via, ip: p.ip, port: p.port || PTZV[p.via][1] }, body));
+    if (r && r.error && Date.now() - ptzErr > 4000) { ptzErr = Date.now(); toast(c.name + ': ' + r.error, 'warning'); }
+  }
+  const visca = (c, h) => ptzSend(c, { hex: hx(0x80 + Math.min(7, Math.max(1, c.ptz.addr || 1))) + h });
+  const cgi = (c, q) => ptzSend(c, { path: '/cgi-bin/ptzctrl.cgi?ptzcmd&' + q });
+  const panSp = s => Math.round(1 + (s - 1) * 23 / 9), tiltSp = s => Math.round(1 + (s - 1) * 19 / 9), zoomSp = s => Math.round((s - 1) * 7 / 9);
+  const PTZ = {
+    move: (c, d) => c.ptz.via === 'http' ? cgi(c, DIRS[d][2] + '&' + panSp(ptzSpeed) + '&' + tiltSp(ptzSpeed)) : visca(c, '010601' + hx(panSp(ptzSpeed)) + hx(tiltSp(ptzSpeed)) + DIRS[d][0] + DIRS[d][1] + 'ff'),
+    stop: c => c.ptz.via === 'http' ? cgi(c, 'ptzstop&0&0') : visca(c, '01060101010303ff'),
+    home: c => c.ptz.via === 'http' ? cgi(c, 'home') : visca(c, '010604ff'),
+    zoom: (c, z) => c.ptz.via === 'http' ? cgi(c, z === 'stop' ? 'zoomstop&0' : (z === 'in' ? 'zoomin&' : 'zoomout&') + zoomSp(ptzSpeed)) : visca(c, '010407' + (z === 'stop' ? '00' : hx((z === 'in' ? 0x20 : 0x30) + zoomSp(ptzSpeed))) + 'ff'),
+    focus: c => c.ptz.via === 'http' ? cgi(c, 'focusstop&0') : visca(c, '01043802ff'),
+    preset: (c, n, set) => { const m = n - 1 + (c.ptz.base === 0 ? 0 : 1); return c.ptz.via === 'http' ? cgi(c, (set ? 'posset&' : 'poscall&') + m) : visca(c, '01043f' + (set ? '01' : '02') + hx(m) + 'ff'); },
+  };
+  const isPtz = c => !!(c && c.ptz && c.ptz.ip);
+  // the PTZ cameras in the controller's order: Cam 1, Cam 2... (the number set in the camera's settings)
+  const ptzList = () => cams().filter(isPtz).sort((a, b) => (a.ptz.ctl || 99) - (b.ptz.ctl || 99));
+  const ptzCam = () => { const c = camById(camSel); return isPtz(c) ? c : ptzList()[0] || null; };
+  const ptzPick = id => { camSel = id; store.set('camSel', camSel); drawCams(APP.state); };
+  $('#ptzCams').onclick = e => { const b = e.target.closest('[data-id]'); if (b) ptzPick(b.dataset.id); };
+  // a preset, like pressing it on the controller; Save first keeps the position there (and a name for it, here only)
+  async function ptzPreset(n) {
+    const c = ptzCam(); if (!c || !(n >= 0 && n <= 254)) return;
+    if (!ptzSaving) { PTZ.preset(c, n, false); ptzLast = n; return drawPtzPre(); }
+    ptzSaving = false; $('#ptzSave').classList.remove('active');
+    await PTZ.preset(c, n, true);
+    const old = (c.ptz.names || {})[n] || '';
+    const name = await askText('Saved on preset ' + n + '. Its name (if you like)', old);
+    if (name != null) await APP.change(s => { const x = s.settings.cams.find(y => y.id === c.id); x.ptz.names = x.ptz.names || {}; if (name.trim()) x.ptz.names[n] = name.trim(); else delete x.ptz.names[n]; });
+    toast('Saved on ' + n, 'success'); drawPtzPre();
+  }
+  let ptzLiveId = '', ptzLast = 0;
+  function drawPtzPre() {
+    const c = ptzCam(), el = $('#ptzPre'); if (!c || !el) return;
+    const N = c.ptz.names || {};
+    el.innerHTML = Array.from({ length: 16 }, (_, i) => i + 1).map(n => `<button class="btn btn-sm ${n === ptzLast ? 'btn-primary' : 'btn-outline-secondary'}" data-p="${n}" title="${N[n] ? esc(N[n]) + ' · ' : ''}Preset ${n}"><b>${n}</b>${N[n] ? '<small>' + esc(N[n]) + '</small>' : ''}</button>`).join('');
+  }
+  function drawPtz() {
+    const c = ptzCam(), box = $('#ptzBox'), P = ptzList();
+    $('#ptzCams').innerHTML = P.map(x => `<button class="btn ${c && x.id === c.id ? 'btn-primary' : 'btn-outline-secondary'}" data-id="${x.id}"><b>Cam ${x.ptz.ctl || ''}</b> <small>${esc(x.name)}</small></button>`).join('');
+    const lv = $('.ptzlive video');
+    if ((c ? c.id : '') !== ptzLiveId) { ptzLiveId = c ? c.id : ''; lv.srcObject = null; if (c && c.dev) APP.camStream(c).then(st => { if (ptzLiveId === c.id) { lv.srcObject = st; lv.play().catch(() => {}); } }).catch(() => {}); }
+    $('.ptzlive').style.display = c && c.dev ? '' : 'none';
+    $('#ptzName').textContent = c ? c.name : '';
+    if (!c) { box.innerHTML = '<p class="hint">No PTZ camera yet. On the Cameras page, open a camera\'s <i class="bi bi-gear"></i> and give its PTZ brand and IP address.</p>'; box.dataset.id = ''; return; }
+    if (box.dataset.id === c.id) return drawPtzPre();
+    box.dataset.id = c.id; ptzLast = 0;
+    const pad = [['ul', 'arrow-up-left'], ['u', 'arrow-up'], ['ur', 'arrow-up-right'], ['l', 'arrow-left'], ['h', 'house'], ['r', 'arrow-right'], ['dl', 'arrow-down-left'], ['d', 'arrow-down'], ['dr', 'arrow-down-right']];
+    box.innerHTML = `<div class="ptzwrap"><div class="ptzpad">${pad.map(([d, ic]) => `<button class="btn btn-outline-secondary" data-d="${d}" title="${d === 'h' ? 'Home (H)' : 'Hold to move (arrow keys)'}"><i class="bi bi-${ic}"></i></button>`).join('')}</div>
+      <div class="ptzside"><div class="btn-group-vertical"><button class="btn btn-outline-secondary" data-z="in" title="Hold to zoom in (+)"><i class="bi bi-zoom-in"></i></button><button class="btn btn-outline-secondary" data-z="out" title="Hold to zoom out (-)"><i class="bi bi-zoom-out"></i></button></div>
+      <button class="btn btn-sm btn-outline-secondary mt-2" id="ptzFocus" title="Auto focus"><i class="bi bi-bullseye"></i> AF</button></div></div>
+      <label class="d-flex align-items-center gap-2 mt-2 small">Speed <input id="ptzSpeed" type="range" min="1" max="10" class="form-range" value="${ptzSpeed}"></label>
+      <div class="d-flex align-items-center gap-2 mt-2"><b class="small">Presets</b>
+        <button class="btn btn-sm btn-outline-warning" id="ptzSave" title="Save the camera's position: press this, then a preset">Save</button>
+        <span class="input-group input-group-sm w-auto ms-auto"><input id="ptzNum" type="number" min="0" max="254" class="form-control" placeholder="any number" style="width:110px"><button class="btn btn-outline-secondary" id="ptzGo">Go</button></span></div>
+      <div class="ptzpre mt-2" id="ptzPre"></div>`;
+    drawPtzPre();
+    const hold = (el, go, stop) => { el.onpointerdown = e => { el.setPointerCapture(e.pointerId); go(); }; el.onpointerup = el.onpointercancel = () => stop(); };
+    box.querySelectorAll('[data-d]').forEach(b => b.dataset.d === 'h' ? b.onclick = () => PTZ.home(ptzCam()) : hold(b, () => PTZ.move(ptzCam(), b.dataset.d), () => PTZ.stop(ptzCam())));
+    box.querySelectorAll('[data-z]').forEach(b => hold(b, () => PTZ.zoom(ptzCam(), b.dataset.z), () => PTZ.zoom(ptzCam(), 'stop')));
+    $('#ptzFocus').onclick = () => PTZ.focus(ptzCam());
+    $('#ptzSpeed').oninput = () => { ptzSpeed = +$('#ptzSpeed').value; store.set('ptzSpeed', ptzSpeed); };
+    $('#ptzSave').onclick = () => { ptzSaving = !ptzSaving; $('#ptzSave').classList.toggle('active', ptzSaving); if (ptzSaving) toast('Now press the preset to save this position on', 'info'); };
+    $('#ptzPre').onclick = e => { const b = e.target.closest('[data-p]'); if (b) ptzPreset(+b.dataset.p); };
+    $('#ptzGo').onclick = () => { const n = +$('#ptzNum').value; if ($('#ptzNum').value !== '' && n >= 0 && n <= 254) ptzPreset(n); };
+    $('#ptzNum').onkeydown = e => { if (e.key === 'Enter') { e.stopPropagation(); $('#ptzGo').click(); } };
+  }
+  // keys while the PTZ page is open, like the controller: arrows move (hold), + / - zoom (hold), H home, 1-9 preset,
+  // S save, [ and ] the previous / next camera, Shift + 1-9 Cam 1-9
+  const ptzHeld = {};
+  const ptzKeyOn = e => $('#t-ptz').classList.contains('on') && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) && !document.querySelector('.swal2-container');
+  const PTZK = { ArrowUp: 'u', ArrowDown: 'd', ArrowLeft: 'l', ArrowRight: 'r' };
+  addEventListener('keydown', e => {
+    if (!ptzKeyOn(e)) return;
+    const c = ptzCam(); if (!c) return;
+    const k = e.key, dg = /^Digit([0-9])$/.exec(e.code) || /^Numpad([0-9])$/.exec(e.code);
+    let done = true;
+    if (PTZK[k]) { if (!e.repeat) { ptzHeld[k] = 1; PTZ.move(c, PTZK[k]); } }
+    else if (k === '+' || k === '=' || k === '-' || k === '_') { if (!e.repeat) { ptzHeld[k] = 1; PTZ.zoom(c, k === '-' || k === '_' ? 'out' : 'in'); } }
+    else if (k === 'h' || k === 'H') PTZ.home(c);
+    else if (k === 's' || k === 'S') $('#ptzSave').click();
+    else if (k === '[' || k === ']') { const L = ptzList(), i = L.findIndex(x => x.id === c.id); if (L.length) ptzPick(L[(i + (k === ']' ? 1 : -1) + L.length) % L.length].id); }
+    else if (dg && e.shiftKey) { const x = ptzList().find(y => y.ptz.ctl === +dg[1]); if (x) ptzPick(x.id); }
+    else if (dg && +dg[1] > 0) ptzPreset(+dg[1]);
+    else done = false;
+    if (done) { e.preventDefault(); e.stopImmediatePropagation(); }
+  });
+  addEventListener('keyup', e => {
+    if (!ptzHeld[e.key]) return; delete ptzHeld[e.key];
+    const c = ptzCam(); if (!c) return;
+    if (PTZK[e.key]) PTZ.stop(c); else PTZ.zoom(c, 'stop');
+  });
+  const camTabOn = () => ['cams', 'mview', 'ptz', 'layouts'].some(t => $('#t-' + t).classList.contains('on'));
+  APP.onState(s => { if (camTabOn()) drawCams(s); });
+  ['cams', 'mview', 'ptz'].forEach(t => $(`#tabs button[data-tab="${t}"]`).addEventListener('click', () => { camFold(false); drawCams(APP.state); }));
+  $('#tabs button[data-tab="layouts"]').addEventListener('click', () => drawCams(APP.state));
+  // the Cameras menu folds away its Multiview and PTZ
+  const camFold = f => { if (f == null) f = !$('#camGrp').classList.contains('folded'); $('#camGrp').classList.toggle('folded', f); store.set('camFold', f); };
+  $('#camGrp .fold').onclick = e => { e.stopPropagation(); camFold(); };
+  camFold(store.get('camFold', false) && !['mview', 'ptz'].some(t => $('#t-' + t).classList.contains('on')));
+  if (camTabOn()) drawCams(APP.state);
+  // Multiview in its own window, to drag onto another monitor (the app makes it; in a browser, a pop-up)
+  $('#mvPop').onclick = async () => { const r = await APP.post('/__multiview'); if (!r || !r.ok) window.open('multiview.html', 'ihmultiview', 'width=1280,height=720'); };
 
   // ---------- Dashboard: every input as a card: what it shows (on the hall screen, in Preview, or ready), its overlay,
   // Preview / Out / Hide (the same as the bar on top of its own page), and a gear that opens its page

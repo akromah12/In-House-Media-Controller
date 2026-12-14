@@ -69,6 +69,21 @@
     A.state = s; subs.forEach(f => { try { f(s); } catch (e) { console.error(e); } });
     await fetch('/__state', { method: 'POST', headers: { 'X-App': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(s) }).catch(() => {});
   };
+  // a camera of the Cameras page (settings.cams: { id, name, dev, label }): opened once per page and shared; found by its
+  // device id, or by its name when the id changed (another USB port)
+  const camS = {};
+  A.camStream = c => {
+    if (!navigator.mediaDevices || !c || !c.dev && !c.label) return Promise.reject(new Error('no camera'));
+    const k = c.id + '|' + (c.dev || '');
+    if (!camS[k]) camS[k] = (async () => {
+      const devs = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+      const d = devs.find(x => x.kind === 'videoinput' && x.deviceId === c.dev) || devs.find(x => x.kind === 'videoinput' && x.label && x.label === c.label);
+      const v = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } };
+      if (d) v.deviceId = { exact: d.deviceId }; else if (c.dev) v.deviceId = c.dev;
+      return navigator.mediaDevices.getUserMedia({ video: v, audio: false });
+    })().catch(e => { delete camS[k]; throw e; });
+    return camS[k];
+  };
   A.post = (url, body) => fetch(url, { method: 'POST', headers: { 'X-App': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then(r => r.json()).catch(() => ({}));
   A.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 

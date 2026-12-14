@@ -386,3 +386,52 @@ details summary { cursor: pointer; }
 .dbtns { display: flex; gap: 5px; padding: 8px 10px 10px; align-items: center; }
 .dbtns .btn { padding: 2px 9px; }
 .dovsel { width: auto; margin-left: auto; font-size: 12px; padding-top: 2px; padding-bottom: 2px; }
+/* ---------- Cameras: multiview, layouts, PTZ */
+.cammulti { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.camtile { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 8px; overflow: hidden; border: 3px solid transparent; cursor: pointer; }
+.camtile video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.camtile.off::after { content: 'Camera not found'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff8; font-size: 13px; }
+.camtile.sel { border-color: var(--ih-accent); }
+.camtile.pv { border-color: #22c55e; }
+.camtile.on { border-color: var(--ih-live); }
+.camtal { position: absolute; top: 6px; left: 6px; font-size: 10px; font-weight: 800; letter-spacing: .05em; padding: 1px 7px; border-radius: 4px; color: #fff; }
+.camtal:empty { display: none; }
+.camtile.on .camtal { background: var(--ih-live); }
+.camtile.pv .camtal { background: #22c55e; }
+.camcap { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 8px 5px; background: linear-gradient(transparent, rgba(0,0,0,.8)); color: #fff; font-size: 12.5px; }
+.camcap b { background: rgba(255,255,255,.2); border-radius: 4px; padding: 0 5px; margin-right: 3px; }
+.cambtn { position: absolute; top: 5px; right: 5px; display: flex; gap: 4px; opacity: 0; transition: opacity .15s; }
+.camtile:hover .cambtn { opacity: 1; }
+.cambtn .btn { padding: 1px 7px; }
+.camnone { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 28px; border: 1px dashed var(--ih-line); border-radius: 10px; color: var(--bs-secondary-color); text-align: center; }
+.camnone i { font-size: 32px; }
+.camrow { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 1px solid var(--ih-line); border-radius: 8px; margin-bottom: 6px; background: var(--ih-panel); }
+.camrow > b { min-width: 22px; text-align: center; background: var(--bs-secondary-bg); border-radius: 5px; }
+.camform label { display: block; margin-bottom: 8px; font-size: 13px; }
+.ptzwrap { display: flex; gap: 14px; align-items: flex-start; }
+.ptzpad { display: grid; grid-template-columns: repeat(3, 52px); gap: 6px; }
+.ptzpad .btn, .ptzside .btn-group-vertical .btn { height: 52px; font-size: 18px; touch-action: none; user-select: none; }
+.ptzside { display: flex; flex-direction: column; }
+.ptzside .btn-group-vertical .btn { width: 56px; }
+.ptzpre { display: flex; flex-wrap: wrap; gap: 5px; }
+.ptzpre { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; }
+.ptzpre .btn { display: flex; flex-direction: column; align-items: center; padding: 3px 2px; line-height: 1.1; min-width: 0; }
+.ptzpre .btn small { font-size: 10px; opacity: .8; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ptzCams .btn { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; padding: 4px 12px; }
+#ptzCams .btn small { font-size: 11px; opacity: .8; }
+#ptzSave.active { background: var(--bs-warning); color: #000; }
+/* the Cameras menu: Multiview and PTZ under it, folded away with the arrow */
+.side-grp { display: flex; flex-direction: column; gap: 2px; }
+.side-grp > button[data-tab=cams] { position: relative; }
+.side-grp .fold { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border-radius: 5px; display: flex; align-items: center; justify-content: center; }
+.side-grp .fold i { font-size: 11px; transition: transform .15s; }
+.side-grp .fold:hover { background: var(--ih-hover); }
+.side-grp.folded .fold i { transform: rotate(-90deg); }
+.side-grp.folded .sub { display: none; }
+.side button.sub { margin-left: 10px; padding: 5px 2px 4px; font-size: 10.5px; border-left: 2px solid var(--ih-line); border-radius: 0 10px 10px 0; }
+.side button.sub i { font-size: 15px; }
+#camWithBox, #camPipBox { display: flex; }
+.ptzlive { aspect-ratio: 16 / 9; max-width: 640px; background: #000; border-radius: 8px; overflow: hidden; }
+.ptzlive video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.camrow { cursor: pointer; }
+.camrow.sel { border-color: var(--ih-accent); box-shadow: 0 0 0 1px var(--ih-accent); }
