@@ -2067,7 +2067,7 @@
       });
     }
     const P = s.program.main, V = s.preview.main;
-    $$('#camMulti .camtile').forEach(t => {
+    $$('#camMulti .camtile[data-id]').forEach(t => {
       const id = t.dataset.id, on = !!(P && P.type === 'cam' && P.cams.includes(id)), pv = !!(V && V.type === 'cam' && V.cams.includes(id));
       t.classList.toggle('on', on); t.classList.toggle('pv', !on && pv); t.classList.toggle('sel', id === camSel);
       t.querySelector('.camtal').textContent = on ? 'LIVE' : pv ? 'PREVIEW' : '';

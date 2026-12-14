@@ -54,7 +54,8 @@
     [A.state.program.ov, A.state.program.ovLast, A.state.preview.ov].forEach(a => { if (Array.isArray(a)) while (a.length < 8) a.push(null); });   // older setups had 4 overlays
     subs.forEach(f => { try { f(A.state); } catch (e) { console.error(e); } });
   }
-  A.onState = fn => { subs.push(fn); if (A.rev >= 0) fn(A.state); };
+  // a page part that fails to draw is logged, and the rest of the page still loads
+  A.onState = fn => { subs.push(fn); if (A.rev >= 0) try { fn(A.state); } catch (e) { console.error(e); } };
   // change the state: fn edits a copy, which is sent to the server (every page, this one too, gets it back)
   A.change = async fn => {
     const old = A.state.program, before = JSON.stringify(old), s = clone(A.state); fn(s);
