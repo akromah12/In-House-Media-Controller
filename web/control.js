@@ -64,7 +64,7 @@
   // ---------- tabs
   const tab = name => { $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name)); $$('.tab').forEach(t => t.classList.toggle('on', t.id === 't-' + name)); store.set('tab', name); };
   $$('#tabs button').forEach(b => b.onclick = () => tab(b.dataset.tab));
-  tab(store.get('tab', 'lyrics'));
+  tab(store.get('tab', 'dash'));
   if (!$('.tab.on')) tab('lyrics');
 
   // ---------- describe what is up
@@ -1992,6 +1992,94 @@
     if (pv && pv.type === 'bible' && pv.at) return verseStep(n);
     if (s.settings.lyrics !== 'ld' && s.live) return lineStep(n);
   };
+
+  // ---------- Dashboard: every input as a card: what it shows (on the hall screen, in Preview, or ready), its overlay,
+  // Preview / Out / Hide (the same as the bar on top of its own page), and a gear that opens its page
+  const DASH = [
+    ['lyrics', 'Lyrics', 'music-note-beamed', 'lyrics'], ['bible', 'Bible', 'book', 'bible'], ['pres', 'Slides', 'easel2', 'pres'],
+    ['announce', 'Announcement', 'megaphone', 'announce'], ['graphics', 'Graphics', 'window-fullscreen', 'graphics'],
+    ['lt', 'Lower third', 'person-badge', 'lt'], ['ticker', 'Ticker', 'newspaper', 'ticker'], ['bug', 'Logo bug', 'patch-check', 'anim'],
+    ['spin', 'Spinning logo', 'arrow-repeat', 'anim'], ['bg', 'Background', 'image', 'bg'], ['video', 'Video', 'film', 'video'], ['music', 'Music', 'music-note-list', 'music'],
+  ];
+  // what a card shows: { st: 'on' | 'pv' | '', text, sub, img, dark }
+  function dashOf(sec, s) {
+    const pg = s.program.main, pv = s.preview.main;
+    const main = t => isT(pg, t) ? ['on', pg] : isT(pv, t) ? ['pv', pv] : ['', null];
+    const ovAt = (L, k) => L.findIndex(o => o && o.kind === k);
+    if (OVDEF[sec] != null) {
+      const a = ovAt(s.program.ov, sec), b = ovAt(s.preview.ov, sec), o = a >= 0 ? s.program.ov[a] : b >= 0 ? s.preview.ov[b] : null;
+      const at = a >= 0 ? a + 1 : b >= 0 ? b + 1 : 0, st = a >= 0 ? 'on' : b >= 0 ? 'pv' : '';
+      if (sec === 'lt') {
+        const x = o ? o.lt : (() => { try { return ltFromForm(); } catch (e) { return null; } })();
+        const f0 = (x && x.fields) || {}, f = Object.fromEntries(Object.entries(f0).filter(([k, v]) => v && v !== '-'));
+        return { st, at, text: f.name || f.title || f.line1 || f.text || (x ? LTKN[x.kind] || 'Lower third' : 'Lower third'), sub: [f.title, f.topic].filter(v => v && v !== '-' && v !== f.name).join(' · '), img: x && x.photo ? APP.media(x.photo) : '' };
+      }
+      if (sec === 'ticker') { const it = o || tkItem(); return { st, at, text: it ? it.items.split('\n')[0] : 'Write the ticker lines', sub: it && it.label !== '-' ? it.label : '' }; }
+      if (sec === 'bug') { const src = (o && o.src) || s.settings.bug.src; return { st, at, img: src || ($('#logo') && $('#logo').src) || '', contain: true, sub: src ? decodeURIComponent(src.split('/').pop()) : 'The church logo' }; }
+      return { st, at, img: ($('#logo') && $('#logo').src) || '', contain: true, sub: 'Spinning logo' };
+    }
+    if (sec === 'lyrics') {
+      const [st, m] = main('lyrics'), L = s.live, own = s.settings.lyrics !== 'ld';
+      if (!own) return { st, text: 'Follows LyricDisplay', sub: '' };
+      const line = L && L.items && L.items[L.index != null ? L.index : 0];
+      return { st, text: line ? String(line.mainLine ? line.mainLine + (line.translation ? "\n" + line.translation : "") : line).split('\n').slice(0, 2).join(' / ') : (L && L.song ? short(L.song) : 'Pick a song'), sub: L && L.song ? short(L.song) : (s.setlist[0] ? 'Next: ' + short(s.setlist[0]) : '') };
+    }
+    if (sec === 'bible') { const [st, m] = main('bible'); return m ? { st, text: m.text || 'Follows BibleShow', sub: m.ref || '' } : { st, text: 'Find a verse', sub: (s.bibleList || [])[0] ? 'Set list: ' + s.bibleList[0].ref : '' }; }
+    if (sec === 'pres') {
+      const [st, m] = main('slide'), d = m ? decks.find(x => x.name === m.deck) : decks.find(x => x.name === deck);
+      const f = m ? m.file : d && d.slides[0];
+      return { st, img: d && f ? slideUrl(d.name, f) : '', contain: true, text: d ? '' : 'Import a presentation', sub: d ? (d.title || d.name) + (m ? ' · ' + (m.index + 1) + ' of ' + m.count : '') : '' };
+    }
+    if (sec === 'announce') { const [st, m] = main('announce'), f = m ? m.fields : { headline: $('#anHead').value, kicker: $('#anKicker').value }; return { st, text: (f.headline && f.headline !== '-' ? f.headline : 'Write an announcement'), sub: f.kicker && f.kicker !== '-' ? f.kicker : '' }; }
+    if (sec === 'graphics') { const [st, m] = main('screen'); return { st, text: m ? (m.label || m.name) : scName(scSel), sub: m ? '' : 'Ready', big: 'window-fullscreen' }; }
+    if (sec === 'bg') {
+      const b = s.preview.bg || s.program.bg, st = s.preview.bg ? 'pv' : '';
+      const hit = b && bgs.find(x => (x.b.src || x.b.name) === (b.src || b.name));
+      return { st, img: b && b.kind === 'image' ? b.src : hit ? hit.thumb : '', dark: !b || b.kind === 'black', text: !b || b.kind === 'black' ? 'Black' : '', sub: b && b.kind !== 'black' ? (hit ? hit.label : b.name || '') : '' };
+    }
+    if (sec === 'video') { const p = vLive(s), b = s.preview.bg && s.preview.bg.kind === 'video' ? s.preview.bg : null; return { st: p ? 'on' : b ? 'pv' : '', text: p ? p.name : b ? b.name : 'Pick a video', sub: p ? (p.paused ? 'Paused' : 'Playing') : '' }; }
+    if (sec === 'music') { const m = s.music, p = s.preview.music; return { st: m && !m.paused ? 'on' : p ? 'pv' : '', text: m ? m.name : p ? p.name : 'Pick a song', sub: m ? (m.paused ? 'Paused' : 'Playing') : '' }; }
+    return { st: '' };
+  }
+  function drawDash(s) {
+    const box = $('#dashGrid'); if (!box || !$('#t-dash').classList.contains('on')) return;
+    if (!box.children.length) {
+      box.innerHTML = DASH.map(([sec, name, ic, page]) => `<div class="dcard" data-sec="${sec}">
+        <div class="dhead"><i class="bi bi-${ic}"></i><b>${name}</b><span class="dov"></span><button class="dgear" data-go="${page}" title="Open ${name}"><i class="bi bi-gear"></i></button></div>
+        <div class="dthumb"><span class="dst"></span><div class="dimg"></div><div class="dtxt"><b></b><small></small></div></div>
+        <div class="dbtns"><button class="btn btn-sm btn-outline-primary" data-a="pv" title="Preview"><i class="bi bi-eye"></i></button><button class="btn btn-sm btn-danger" data-a="out" title="Out"><i class="bi bi-play-fill"></i> Out</button><button class="btn btn-sm btn-outline-secondary" data-a="hide" title="${sec === 'bg' ? 'Black' : 'Hide'}"><i class="bi bi-eye-slash"></i></button>${OVDEF[sec] != null ? `<select class="form-select form-select-sm dovsel" title="Which overlay it uses">${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}">Overlay ${n}</option>`).join('')}</select>` : ''}</div>
+      </div>`).join('');
+    }
+    for (const c of box.children) {
+      const sec = c.dataset.sec, d = dashOf(sec, s);
+      c.classList.toggle('on', d.st === 'on'); c.classList.toggle('pv', d.st === 'pv');
+      c.querySelector('.dst').textContent = d.st === 'on' ? (sec === 'music' || sec === 'video' ? 'PLAYING' : 'ON THE HALL SCREEN') : d.st === 'pv' ? 'IN PREVIEW' : '';
+      const im = c.querySelector('.dimg');
+      im.style.backgroundImage = d.img ? `url("${d.img}")` : ''; im.classList.toggle('contain', !!d.contain); c.querySelector('.dthumb').classList.toggle('dark', !!d.dark);
+      im.innerHTML = !d.img && d.big ? `<i class="bi bi-${d.big}"></i>` : '';
+      c.querySelector('.dtxt b').textContent = d.text || ''; c.querySelector('.dtxt small').textContent = d.sub || '';
+      if (OVDEF[sec] != null) {
+        const n = d.at || ovCh(sec), sel = c.querySelector('.dovsel');
+        c.querySelector('.dov').innerHTML = `<span class="dnum${d.at ? ' live' : ''}" title="${d.at ? 'On overlay ' + d.at : 'Uses overlay ' + n}">${n}</span>`;
+        if (document.activeElement !== sel) sel.value = String(ovCh(sec));
+      }
+    }
+  }
+  $('#dashGrid').onclick = e => {
+    const g = e.target.closest('[data-go]'); if (g) { tab(g.dataset.go); const sec = g.closest('.dcard').dataset.sec; const p = $(`.pob[data-sec="${sec}"]`); if (p) setTimeout(() => p.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50); return; }
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    const sec = b.closest('.dcard').dataset.sec, t = $(`.pob[data-sec="${sec}"] [data-a="${b.dataset.a}"]`);
+    if (t) t.click(); else if (b.dataset.a === 'pv') toast('Click a background on its page', 'info');
+  };
+  $('#dashGrid').onchange = e => {
+    const sel = e.target.closest('.dovsel'); if (!sel) return;
+    const sec = sel.closest('.dcard').dataset.sec; store.set('ov.' + sec, +sel.value);
+    const p = $(`.pob[data-sec="${sec}"] .ovsel`); if (p) p.value = sel.value;
+    drawDash(APP.state);
+  };
+  APP.onState(drawDash);
+  $('#tabs button[data-tab="dash"]').addEventListener('click', () => drawDash(APP.state));
+  document.addEventListener('bgs', () => drawDash(APP.state));
 
   // ---------- keys (shortcuts): each action has one or more keys; Settings › Shortcuts changes them
   // (settings.keys = { action id: [keys] }, only the ones changed from the defaults). A key is "1", "A", "F2", "Space",
