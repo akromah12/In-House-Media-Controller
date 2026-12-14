@@ -512,3 +512,35 @@ details summary { cursor: pointer; }
 .adev b { display: block; font-size: 13.5px; font-weight: 600; }
 .adev small { display: block; font-size: 11.5px; color: var(--bs-secondary-color); }
 .adev .ameter { margin-top: 6px; max-width: 420px; }
+
+/* ---------- Record */
+.recpv { position: relative; aspect-ratio: 16/9; background: #000; border-radius: 10px; overflow: hidden; border: 1px solid var(--ih-line); }
+.recpv video { width: 100%; height: 100%; object-fit: contain; display: block; }
+#recPvNone { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #777; font-size: 13px; }
+#recPvNone i { font-size: 34px; }
+.recgo { font-weight: 700; min-width: 170px; }
+.recstate b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; }
+.recstate span { display: block; font-size: 12px; color: var(--bs-secondary-color); }
+.recstate.on b { color: #ef4444; }
+.recstate.paused b { color: #eab308; }
+.recrow { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-bottom: 1px solid var(--ih-line); }
+.recrow:last-child { border-bottom: 0; }
+.recrow > i { font-size: 17px; color: var(--ih-accent); }
+.recrow b { display: block; font-size: 13px; font-weight: 600; word-break: break-all; }
+.recrow small { display: block; font-size: 11.5px; color: var(--bs-secondary-color); }
+.recchip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border-radius: 999px; background: #dc2626; color: #fff; font-size: 11.5px; font-weight: 700; cursor: pointer; height: 24px; font-variant-numeric: tabular-nums; }
+.recchip i { animation: audblink 1s steps(2) infinite; }
+.recchip.paused { background: #ca8a04; }
+.recchip.paused i { animation: none; }
+.side button.recon i { color: #ef4444; }
+.isocard { display: flex; gap: 10px; align-items: center; padding: 8px; border: 1px solid var(--ih-line); border-radius: 9px; margin-bottom: 8px; }
+.isocard.on { border-color: #ef4444; }
+.isopv { position: relative; width: 128px; aspect-ratio: 16/9; background: #000; border-radius: 6px; overflow: hidden; flex: none; }
+.isopv video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.isopv i { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #666; font-size: 22px; }
+.isocard.on .isopv i { display: none; }
+.isocard select { min-width: 0; }
+.isost:empty { display: none; }
+.isost { margin-top: 4px; }
+.isost b { font-size: 13px; }
+.min-w-0 { min-width: 0; }

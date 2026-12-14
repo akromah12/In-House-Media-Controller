@@ -750,7 +750,7 @@
     const list = async dir => { try { const r = await fetch('/__list?dir=' + dir); return r.ok ? (await r.json()).items || [] : []; } catch (e) { return []; } };
     let media = [];
     try { allMedia = (await (await fetch('/__media', { cache: 'no-store' })).json()).items || []; } catch (e) { allMedia = []; }
-    media = allMedia.filter(i => i.kind !== 'audio' && !['Logos', 'Stingers'].includes(i.folder));
+    media = allMedia.filter(i => i.kind !== 'audio' && !['Logos', 'Stingers', 'Recordings'].includes(i.folder));
     const overlays = await list('overlays'), stills = (await list('backgrounds')).filter(n => /^BG - .*\.(png|jpg|jpeg|webp)$/i.test(n));
     churchBgs = stills.map(f => f.replace(/^BG - |\.\w+$/g, ''));
     const motions = overlays.filter(n => /^MOTION - .*\.html$/i.test(n)).map(n => n.replace(/\.html$/i, ''));
@@ -2683,19 +2683,232 @@
   $('#tabs button[data-tab="checks"]').addEventListener('click', () => { drawChecks(); if (!chkR) chkGo(); });
   if ($('#t-checks').classList.contains('on')) { drawChecks(); chkGo(); }
 
+  // ---------- Record: the Program (the hall screen as the hall sees it: the Output window) and single recordings (any
+  // camera, a screen or window, or a sound input on its own), each into its own video file in Hall Media › Recordings,
+  // all at once (Record all) or one by one. Sent to the app every 2 s while recording (server.rs rec_add): a long
+  // service is never held in memory, and what was recorded is kept even if the app closes.
+  // settings.rec = { name, prog: { snd, q }, isos: [{ id, name, pic: 'cam:<id>' | 'screen' | '', snd, q }] }
+  //   snd: 'in:<Audio input id>' | 'dev:<deviceId>' | ''
+  const RECQ = { '1080': [1920, 1080, 8e6], '720': [1280, 720, 5e6], '480': [854, 480, 2.5e6] };
+  const REC = () => { const r = Object.assign({ name: 'Service', isos: [] }, APP.state.settings.rec || {}); r.prog = Object.assign({ snd: '', q: '1080' }, r.prog || {}); return r; };
+  const recSet = fn => APP.change(s => { const r = Object.assign({ name: 'Service', isos: [] }, s.settings.rec || {}); r.prog = Object.assign({ snd: '', q: '1080' }, r.prog || {}); r.isos = (r.isos || []).map(x => Object.assign({}, x)); s.settings.rec = r; fn(r); });
+  const recs = {};    // running: 'prog' or a single recording's id -> { mr, file, t0, pausedAt, pausedMs, size, queue, busy, stop, warned, stream, label }
+  const recOn = () => Object.keys(recs).length > 0;
+  function recMime(video) {
+    const L = video ? ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+      : ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'];
+    return window.MediaRecorder ? L.find(m => MediaRecorder.isTypeSupported(m)) || '' : '';
+  }
+  const recTime = me => !me ? 0 : ((me.pausedAt || Date.now()) - me.t0 - me.pausedMs);
+  const recClock = ms => { const t = Math.floor(ms / 1000); return (t >= 3600 ? Math.floor(t / 3600) + ':' : '') + String(Math.floor(t / 60) % 60).padStart(t >= 3600 ? 2 : 1, '0') + ':' + String(t % 60).padStart(2, '0'); };
+  const recSize = b => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : (b / 1e6).toFixed(b > 1e8 ? 0 : 1) + ' MB';
+  const recStamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + '-' + p(d.getMinutes()); };
+  // the picture and the sound, as one stream (camera and sound tracks are copies: the Cameras and Audio pages keep theirs)
+  async function recStream(pic, snd, q, stop) {
+    const tracks = [], [w, h] = RECQ[q] || RECQ['1080'];
+    if (pic === 'program' || pic === 'screen') {
+      // the Program: the Output window (the app picks it by itself where it can, otherwise pick it when asked)
+      const st = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: 30 }, displaySurface: pic === 'program' ? 'window' : 'monitor' }, audio: false, selfBrowserSurface: 'exclude', surfaceSwitching: 'include' });
+      const t = st.getVideoTracks()[0]; tracks.push(t); stop.push(() => t.stop());
+    } else if (pic.startsWith('cam:')) {
+      const c = camById(pic.slice(4)); if (!c) throw new Error('That camera was removed: pick the picture again.');
+      const st = await APP.camStream(c), t = st.getVideoTracks()[0].clone(); tracks.push(t); stop.push(() => t.stop());
+    }
+    if (snd.startsWith('in:')) {
+      const inp = AUD().inputs.find(i => i.id === snd.slice(3)), o = inp && audS[inp.id];
+      if (!o || !o.stream) throw new Error('The sound input "' + (inp ? inp.name : '?') + '" is not working: see Audio.');
+      if (inp.ch && o.split) {        // one channel of an interface: on both sides of the recording
+        const ctx = audCtxOn(), m = ctx.createChannelMerger(2), d = ctx.createMediaStreamDestination();
+        o.split.connect(m, inp.ch - 1, 0); o.split.connect(m, inp.ch - 1, 1); m.connect(d);
+        tracks.push(d.stream.getAudioTracks()[0]); stop.push(() => { try { o.split.disconnect(m); m.disconnect(); } catch (e) {} });
+      } else { const t = o.stream.getAudioTracks()[0].clone(); tracks.push(t); stop.push(() => t.stop()); }
+    } else if (snd.startsWith('dev:')) {
+      const st = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: snd.slice(4) }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const t = st.getAudioTracks()[0]; tracks.push(t); stop.push(() => t.stop());
+    }
+    return new MediaStream(tracks);
+  }
+  // one recording: id 'prog' or a single recording's id
+  async function recBegin(id, label, pic, snd, q, stamp) {
+    if (recs[id]) return true;
+    if (!pic && !snd) { toast(label + ': pick the picture or the sound to record', 'warning'); return false; }
+    if (!window.MediaRecorder) { toast('Recording is not possible here', 'error'); return false; }
+    const stop = []; let st;
+    try { st = await recStream(pic, snd, q, stop); }
+    catch (e) { stop.forEach(f => f()); toast(label + ': ' + (e && e.name === 'NotAllowedError' ? 'the window or screen was not shared' : (e && e.message) || 'could not start'), 'error'); return false; }
+    const video = st.getVideoTracks().length > 0, mime = recMime(video), ext = /mp4/.test(mime) ? 'mp4' : 'webm';
+    const r = await APP.post('/__rec/start?name=' + encodeURIComponent((REC().name || 'Recording').trim() + ' ' + (stamp || recStamp()) + ' - ' + label) + '&ext=' + ext);
+    if (!r || !r.ok) { stop.forEach(f => f()); toast((r && r.error) || 'The recording could not be started', 'error'); return false; }
+    let mr;
+    try { mr = new MediaRecorder(st, Object.assign({ audioBitsPerSecond: 192000 }, mime ? { mimeType: mime } : {}, video ? { videoBitsPerSecond: (RECQ[q] || RECQ['1080'])[2] } : {})); }
+    catch (e) { stop.forEach(f => f()); toast(label + ': could not start: ' + e.message, 'error'); return false; }
+    const me = recs[id] = { mr, file: r.file, t0: Date.now(), pausedAt: 0, pausedMs: 0, size: 0, queue: [], busy: false, stop, warned: false, stream: st, label };
+    mr.ondataavailable = e => { if (e.data && e.data.size) { me.queue.push(e.data); recFlush(me); } };
+    mr.onstop = () => { me.done = true; recFlush(me); };
+    mr.onerror = e => toast(label + ': recording problem: ' + ((e.error && e.error.message) || 'stopped'), 'error');
+    st.getTracks().forEach(t => t.addEventListener('ended', () => { if (recs[id] === me) toast(label + ': ' + (t.kind === 'video' ? 'the picture' : 'the sound') + ' stopped (unplugged, or the sharing was ended); the recording goes on', 'warning'); }));
+    mr.start(2000);
+    recDraw(); recList();
+    return true;
+  }
+  // each piece in order; a failed one is tried again (nothing is lost while the app is open)
+  async function recFlush(me) {
+    if (me.busy) return; me.busy = true;
+    while (me.queue.length) {
+      try {
+        const res = await fetch('/__rec/add?f=' + encodeURIComponent(me.file), { method: 'POST', headers: { 'X-App': '1' }, body: me.queue[0] });
+        const j = await res.json();
+        if (!j.ok) throw new Error(j.error || 'not saved');
+        me.queue.shift(); me.size = j.size || me.size; me.warned = false;
+      } catch (e) {
+        if (!me.warned) { me.warned = true; toast(me.label + ': could not be saved just now (' + e.message + '). Trying again…', 'error'); }
+        await new Promise(r => setTimeout(r, 2000));
+      }
+    }
+    me.busy = false;
+    if (me.done && !me.queue.length && !me.saved) { me.saved = true; toast('Saved: ' + me.file + ' (' + recSize(me.size) + ')', 'success'); recList(); }
+  }
+  function recEnd(id) {
+    const me = recs[id]; if (!me) return;
+    delete recs[id];
+    try { if (me.mr.state !== 'inactive') me.mr.stop(); } catch (e) {}
+    me.stop.forEach(f => { try { f(); } catch (e) {} });
+    recDraw();
+  }
+  function recPauseOne(id) {
+    const me = recs[id]; if (!me) return;
+    if (me.mr.state === 'recording') { me.mr.pause(); me.pausedAt = Date.now(); }
+    else if (me.mr.state === 'paused') { me.mr.resume(); me.pausedMs += Date.now() - me.pausedAt; me.pausedAt = 0; }
+    recDraw();
+  }
+  const recProg = (stamp) => recs.prog ? (recEnd('prog'), true) : recBegin('prog', 'Program', 'program', REC().prog.snd, REC().prog.q, stamp);
+  const recIso = (x, stamp) => recs[x.id] ? (recEnd(x.id), true) : recBegin(x.id, x.name || 'Recording', x.pic || '', x.snd || '', x.q || '1080', stamp);
+  // Record all: the Program first (a window or screen to share must be asked for straight after the click), then each single one
+  async function recAll() {
+    if (recOn()) { Object.keys(recs).forEach(recEnd); return; }
+    const stamp = recStamp(), R = REC();
+    await recBegin('prog', 'Program', 'program', R.prog.snd, R.prog.q, stamp);
+    for (const x of R.isos.filter(x => x.all !== false)) await recBegin(x.id, x.name || 'Recording', x.pic || '', x.snd || '', x.q || '1080', stamp);
+  }
+  const recPauseAll = () => { const ids = Object.keys(recs), anyRec = ids.some(id => recs[id].mr.state === 'recording'); ids.forEach(id => { if ((recs[id].mr.state === 'recording') === anyRec) recPauseOne(id); }); };
+  // the page
+  const recPicOpts = () => '<option value="">No picture (sound only)</option>' + picCams().map(c => `<option value="cam:${esc(c.id)}">Camera: ${esc(c.name)}</option>`).join('') + '<option value="screen">A screen or window</option>';
+  function recSndOpts() {
+    const used = new Set(AUD().inputs.map(i => i.dev));
+    return '<option value="">No sound</option>' + AUD().inputs.map(i => `<option value="in:${esc(i.id)}">${esc(i.name)} (Audio)</option>`).join('') + audDevList.filter(d => !used.has(d.deviceId)).map((d, i) => `<option value="dev:${esc(d.deviceId)}">${esc(audDevName(d, i))}</option>`).join('');
+  }
+  const recQOpts = '<option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option>';
+  const pick = (sel, v) => { sel.value = [...sel.options].some(o => o.value === v) ? v : ''; };
+  let recKey = '';
+  function recOpts(force) {
+    const R = REC(), k = JSON.stringify([R, picCams().map(c => c.id + c.name), AUD().inputs, audDevList.map(d => d.deviceId + d.label)]);
+    if (!force && k === recKey) return; recKey = k;
+    $('#recProgSnd').innerHTML = recSndOpts(); pick($('#recProgSnd'), R.prog.snd);
+    $('#recProgQ').value = R.prog.q;
+    if (document.activeElement !== $('#recName')) $('#recName').value = R.name;
+    if ($('#recIsos').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+    $('#recIsos').innerHTML = R.isos.length ? R.isos.map(x => `<div class="isocard" data-id="${esc(x.id)}">
+        <div class="isopv"><video muted playsinline></video><i class="bi bi-${(x.pic || '').startsWith('cam:') ? 'camera-video' : x.pic === 'screen' ? 'display' : 'mic'}"></i></div>
+        <div class="flex-grow-1 min-w-0">
+          <div class="d-flex gap-2 align-items-center"><input class="form-control form-control-sm iname" value="${esc(x.name || '')}" placeholder="Name">
+            <label class="form-check form-switch m-0 small text-nowrap" title="Starts with Record all"><input class="form-check-input" type="checkbox" data-k="all" ${x.all !== false ? 'checked' : ''}> with all</label></div>
+          <div class="d-flex gap-1 mt-1"><select class="form-select form-select-sm" data-k="pic">${recPicOpts()}</select><select class="form-select form-select-sm" data-k="snd">${recSndOpts()}</select><select class="form-select form-select-sm w-auto" data-k="q">${recQOpts}</select></div>
+          <div class="isost"></div>
+        </div>
+        <div class="d-flex flex-column gap-1"><button class="btn btn-sm btn-danger" data-a="go"></button>
+          <div class="d-flex gap-1"><button class="btn btn-sm btn-outline-secondary" data-a="pause" title="Pause / resume"><i class="bi bi-pause-fill"></i></button><button class="btn btn-sm btn-outline-danger" data-a="del" title="Remove"><i class="bi bi-trash"></i></button></div></div>
+      </div>`).join('') : '<div class="hint">None yet. <b>Add a single recording</b> to record a camera, a screen or a sound input on its own file (e.g. the pulpit camera for the sermon video).</div>';
+    R.isos.forEach(x => { const c = $(`#recIsos .isocard[data-id="${CSS.escape(x.id)}"]`); pick(c.querySelector('[data-k=pic]'), x.pic || ''); pick(c.querySelector('[data-k=snd]'), x.snd || ''); c.querySelector('[data-k=q]').value = x.q || '1080'; });
+    recDraw();
+  }
+  const recState = me => me ? `<b>${me.mr.state === 'paused' ? 'PAUSED' : '● REC'} ${recClock(recTime(me))}</b><span>${esc(me.file)} · ${recSize(me.size)}${me.queue.length > 2 ? ' · saving…' : ''}</span>` : '';
+  const setPv = (v, st) => { if (v && v.srcObject !== st) { v.srcObject = st; if (st) v.play().catch(() => {}); } };
+  function recDraw() {
+    const ids = Object.keys(recs), n = ids.length, paused = n && ids.every(id => recs[id].mr.state === 'paused');
+    const longest = ids.map(id => recs[id]).sort((a, b) => a.t0 - b.t0)[0];
+    const chip = $('#recChip');
+    if (chip) { chip.style.display = n ? '' : 'none'; chip.classList.toggle('paused', !!paused); chip.innerHTML = `<i class="bi bi-record-fill"></i> ${paused ? 'PAUSED' : 'REC'} ${recClock(recTime(longest))}${n > 1 ? ' · ' + n : ''}`; }
+    const sb = $('#tabs button[data-tab="rec"]'); if (sb) sb.classList.toggle('recon', !!n);
+    if (!$('#t-rec').classList.contains('on')) return;
+    $('#recAll').className = 'btn ' + (n ? 'btn-outline-light' : 'btn-danger') + ' recgo';
+    $('#recAll').innerHTML = n ? '<i class="bi bi-stop-fill"></i> Stop all' : '<i class="bi bi-record-fill"></i> Record all';
+    $('#recPauseAll').disabled = !n; $('#recPauseAll').innerHTML = paused ? '<i class="bi bi-play-fill"></i> Resume all' : '<i class="bi bi-pause-fill"></i> Pause all';
+    $('#recName').disabled = !!n;
+    const P = recs.prog;
+    $('#recProgGo').className = 'btn btn-sm ' + (P ? 'btn-outline-light' : 'btn-danger');
+    $('#recProgGo').innerHTML = P ? '<i class="bi bi-stop-fill"></i> Stop' : '<i class="bi bi-record-fill"></i> Record';
+    $('#recProgPause').disabled = !P;
+    $('#recProgState').className = 'recstate' + (P ? P.mr.state === 'paused' ? ' paused' : ' on' : '');
+    $('#recProgState').innerHTML = P ? recState(P) : '<b>Not recording</b><span>The hall screen as the hall sees it</span>';
+    ['#recProgSnd', '#recProgQ'].forEach(s => { $(s).disabled = !!P; });
+    setPv($('#recPv'), P ? P.stream : null); $('#recPvNone').style.display = P && P.stream.getVideoTracks().length ? 'none' : '';
+    $$('#recIsos .isocard').forEach(c => {
+      const me = recs[c.dataset.id];
+      c.classList.toggle('on', !!me);
+      const go = c.querySelector('[data-a=go]'); go.className = 'btn btn-sm ' + (me ? 'btn-outline-light' : 'btn-danger'); go.innerHTML = me ? '<i class="bi bi-stop-fill"></i> Stop' : '<i class="bi bi-record-fill"></i> Rec';
+      c.querySelector('[data-a=pause]').disabled = !me; c.querySelector('[data-a=del]').disabled = !!me;
+      c.querySelectorAll('select, .iname').forEach(x => { x.disabled = !!me; });
+      c.querySelector('.isost').innerHTML = recState(me);
+      c.querySelector('.isost').className = 'isost recstate' + (me ? me.mr.state === 'paused' ? ' paused' : ' on' : '');
+      setPv(c.querySelector('video'), me && me.stream.getVideoTracks().length ? me.stream : null);
+    });
+  }
+  setInterval(() => { if (recOn()) recDraw(); }, 500);
+  async function recList() {
+    let L = []; try { L = (await (await fetch('/__rec/list', { cache: 'no-store' })).json()).items || []; } catch (e) {}
+    const now = new Set(Object.values(recs).map(x => x.file));
+    $('#recList').innerHTML = L.length ? L.slice(0, 40).map(x => `<div class="recrow"><i class="bi bi-film"></i><div class="flex-grow-1"><b>${esc(x.file)}</b><small>${new Date(x.at).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${recSize(x.size)}${now.has(x.file) ? ' · recording now' : ''}</small></div>
+      <button class="btn btn-sm btn-outline-secondary" data-play="${esc(x.name)}" title="Play it here" ${now.has(x.file) ? 'disabled' : ''}><i class="bi bi-play-fill"></i></button></div>`).join('')
+      : '<div class="hint">No recordings yet.</div>';
+  }
+  $('#recAll').onclick = recAll;
+  $('#recPauseAll').onclick = recPauseAll;
+  $('#recProgGo').onclick = () => recProg();
+  $('#recProgPause').onclick = () => recPauseOne('prog');
+  $('#recProgSnd').onchange = () => recSet(r => { r.prog.snd = $('#recProgSnd').value; });
+  $('#recProgQ').onchange = () => recSet(r => { r.prog.q = $('#recProgQ').value; });
+  $('#recName').onchange = () => recSet(r => { r.name = $('#recName').value.trim() || 'Service'; });
+  $('#recAddIso').onclick = () => recSet(r => { const c = picCams()[r.isos.length] || picCams()[0]; r.isos.push({ id: 'r' + Date.now().toString(36), name: c ? c.name : 'Recording ' + (r.isos.length + 1), pic: c ? 'cam:' + c.id : '', snd: r.prog.snd || '', q: '1080' }); });
+  $('#recIsos').onchange = e => {
+    const c = e.target.closest('.isocard'); if (!c) return; const id = c.dataset.id, t = e.target;
+    recSet(r => { const x = r.isos.find(y => y.id === id); if (!x) return; if (t.classList.contains('iname')) x.name = t.value.trim() || 'Recording'; else if (t.dataset.k === 'all') x.all = t.checked; else x[t.dataset.k] = t.value; });
+  };
+  $('#recIsos').onclick = async e => {
+    const b = e.target.closest('[data-a]'); if (!b) return; const id = b.closest('.isocard').dataset.id, x = REC().isos.find(y => y.id === id); if (!x) return;
+    if (b.dataset.a === 'go') recIso(x);
+    else if (b.dataset.a === 'pause') recPauseOne(id);
+    else if (b.dataset.a === 'del' && await ask('Remove "' + x.name + '"?', 'Its recordings stay in Hall Media › Recordings.', 'Remove')) recSet(r => { r.isos = r.isos.filter(y => y.id !== id); });
+  };
+  $('#recOpen').onclick = () => APP.post('/__media/open?sub=Recordings');
+  $('#recList').onclick = e => {
+    const b = e.target.closest('[data-play]'); if (!b) return;
+    Swal.fire({ title: esc(b.dataset.play.split('/').pop()), width: 860, showConfirmButton: false, showCloseButton: true, html: `<video src="${APP.media(b.dataset.play)}" controls autoplay style="width:100%;border-radius:8px;background:#000"></video>` });
+  };
+  $('#recChip').onclick = () => { tab('rec'); recPage(); };
+  async function recPage() { await audScan(); recOpts(true); recList(); }
+  $('#tabs button[data-tab="rec"]').addEventListener('click', recPage);
+  APP.onState(() => { if ($('#t-rec').classList.contains('on')) recOpts(); });
+  if ($('#t-rec').classList.contains('on')) recPage();
+  // closing the window while recording: the last seconds are saved first
+  addEventListener('beforeunload', e => { if (recOn()) { Object.keys(recs).forEach(recEnd); e.preventDefault(); e.returnValue = 'Recording is running.'; } });
+
   // ---------- Dashboard: every input as a card: what it shows (on the hall screen, in Preview, or ready), its overlay,
   // Preview / Out / Hide (the same as the bar on top of its own page), and a gear that opens its page
   const DASH = [
     ['lyrics', 'Lyrics', 'music-note-beamed', 'lyrics'], ['bible', 'Bible', 'book', 'bible'], ['pres', 'Slides', 'easel2', 'pres'],
     ['announce', 'Announcement', 'megaphone', 'announce'], ['graphics', 'Graphics', 'window-fullscreen', 'graphics'],
     ['lt', 'Lower third', 'person-badge', 'lt'], ['ticker', 'Ticker', 'newspaper', 'ticker'], ['bug', 'Logo bug', 'patch-check', 'anim'],
-    ['spin', 'Spinning logo', 'arrow-repeat', 'anim'], ['cams', 'Camera', 'camera-video', 'cams'], ['layouts', 'Layout', 'columns-gap', 'layouts'], ['checks', 'Checks', 'clipboard-check', 'checks'], ['audio', 'Audio', 'soundwave', 'audio'], ['bg', 'Media', 'image', 'bg'], ['video', 'Video', 'film', 'video'], ['music', 'Music', 'music-note-list', 'music'],
+    ['spin', 'Spinning logo', 'arrow-repeat', 'anim'], ['cams', 'Camera', 'camera-video', 'cams'], ['layouts', 'Layout', 'columns-gap', 'layouts'], ['checks', 'Checks', 'clipboard-check', 'checks'], ['rec', 'Record', 'record-circle', 'rec'], ['audio', 'Audio', 'soundwave', 'audio'], ['bg', 'Media', 'image', 'bg'], ['video', 'Video', 'film', 'video'], ['music', 'Music', 'music-note-list', 'music'],
   ];
   // what a card shows: { st: 'on' | 'pv' | '', text, sub, img, dark }
   function dashOf(sec, s) {
     const pg = s.program.main, pv = s.preview.main;
     const main = t => isT(pg, t) ? ['on', pg] : isT(pv, t) ? ['pv', pv] : ['', null];
     const ovAt = (L, k) => L.findIndex(o => o && o.kind === k);
+    if (sec === 'rec') {
+      const ids = Object.keys(recs), R = REC(), first = ids.map(id => recs[id]).sort((a, b) => a.t0 - b.t0)[0];
+      return ids.length ? { st: 'on', big: 'record-fill', text: 'REC ' + recClock(recTime(first)) + (ids.length > 1 ? ' · ' + ids.length + ' files' : ''), sub: ids.map(id => recs[id].label).join(', ') } : { st: '', big: 'record-circle', text: 'Not recording', sub: 'Program' + (R.isos.length ? ' + ' + R.isos.length + ' single' : '') };
+    }
     if (sec === 'checks') {
       if (!chkLast) return { st: '', big: 'clipboard-check', text: 'Not checked yet', sub: 'Run the checks before the service' };
       return { st: chkLast.fail ? 'on' : '', big: chkLast.fail ? 'x-circle' : chkLast.warn ? 'exclamation-triangle' : 'check-circle', text: chkLast.fail ? chkLast.fail + ' problem' + (chkLast.fail > 1 ? 's' : '') : chkLast.warn ? 'Almost ready' : 'Ready', sub: 'Checked ' + new Date(chkLast.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · ' + chkLast.warn + ' to check' };
@@ -2751,7 +2964,7 @@
       box.innerHTML = DASH.map(([sec, name, ic, page]) => `<div class="dcard" data-sec="${sec}">
         <div class="dhead"><i class="bi bi-${ic}"></i><b>${name}</b><span class="dov"></span><button class="dgear" data-go="${page}" title="Open ${name}"><i class="bi bi-gear"></i></button></div>
         <div class="dthumb"><span class="dst"></span><div class="dimg"></div><div class="dtxt"><b></b><small></small></div></div>
-        <div class="dbtns">${sec === 'checks' ? '<button class="btn btn-sm btn-primary" data-a="chk"><i class="bi bi-play-circle"></i> Run the checks</button>' : sec === 'audio' ? '<button class="btn btn-sm btn-outline-secondary" data-a="mute" title="Mute / unmute all the app sound (M)"><i class="bi bi-volume-mute"></i> Mute all</button>' : `<button class="btn btn-sm btn-outline-primary" data-a="pv" title="Preview"><i class="bi bi-eye"></i></button><button class="btn btn-sm btn-danger" data-a="out" title="Out"><i class="bi bi-play-fill"></i> Out</button><button class="btn btn-sm btn-outline-secondary" data-a="hide" title="${sec === 'bg' ? 'Black' : 'Hide'}"><i class="bi bi-eye-slash"></i></button>`}${OVDEF[sec] != null ? `<select class="form-select form-select-sm dovsel" title="Which overlay it uses">${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}">Overlay ${n}</option>`).join('')}</select>` : ''}</div>
+        <div class="dbtns">${sec === 'rec' ? '<button class="btn btn-sm btn-danger" data-a="rec"><i class="bi bi-record-fill"></i> Record all / Stop</button>' : sec === 'checks' ? '<button class="btn btn-sm btn-primary" data-a="chk"><i class="bi bi-play-circle"></i> Run the checks</button>' : sec === 'audio' ? '<button class="btn btn-sm btn-outline-secondary" data-a="mute" title="Mute / unmute all the app sound (M)"><i class="bi bi-volume-mute"></i> Mute all</button>' : `<button class="btn btn-sm btn-outline-primary" data-a="pv" title="Preview"><i class="bi bi-eye"></i></button><button class="btn btn-sm btn-danger" data-a="out" title="Out"><i class="bi bi-play-fill"></i> Out</button><button class="btn btn-sm btn-outline-secondary" data-a="hide" title="${sec === 'bg' ? 'Black' : 'Hide'}"><i class="bi bi-eye-slash"></i></button>`}${OVDEF[sec] != null ? `<select class="form-select form-select-sm dovsel" title="Which overlay it uses">${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}">Overlay ${n}</option>`).join('')}</select>` : ''}</div>
       </div>`).join('');
     }
     for (const c of box.children) {
@@ -2774,6 +2987,7 @@ if (d.cam) {
   $('#dashGrid').onclick = e => {
     const g = e.target.closest('[data-go]'); if (g) { tab(g.dataset.go); const sec = g.closest('.dcard').dataset.sec; const p = $(`.pob[data-sec="${sec}"]`); if (p) setTimeout(() => p.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50); return; }
     const b = e.target.closest('[data-a]'); if (!b) return;
+    if (b.dataset.a === 'rec') return recAll();
     if (b.dataset.a === 'chk') { tab('checks'); drawChecks(); return chkGo(); }
     if (b.dataset.a === 'mute') return muteSet('all');
     const sec = b.closest('.dcard').dataset.sec, t = $(`.pob[data-sec="${sec}"] [data-a="${b.dataset.a}"]`);
@@ -2817,6 +3031,10 @@ if (d.cam) {
     ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => ['Media', 'bg' + n, 'Media ' + n + ' to Preview', ['F' + n], () => bgs[n - 1] && bgPreview(bgs[n - 1].b)]),
     ['Rundown', 'rdNext', 'Rundown: next to Preview', [], () => $('#rdNext').click()],
     ['Rundown', 'rdGo', 'Rundown: Go', [], () => $('#rdGo').click()],
+    ['Record', 'recAll', 'Record all / Stop all', [], () => recAll()],
+    ['Record', 'recProg', 'Record the Program / stop', [], () => recProg()],
+    ['Record', 'recPause', 'Pause / resume all recordings', [], () => recPauseAll()],
+    ...[1, 2, 3, 4].map(n => ['Record', 'recIso' + n, 'Single recording ' + n + ' / stop', [], () => { const x = REC().isos[n - 1]; if (x) recIso(x); }]),
     ['Show', 'checks', 'Run the checks (before the service)', [], () => { tab('checks'); drawChecks(); chkGo(); }],
     ['Audio', 'muteAll', 'Mute / unmute all the app’s sound', ['M'], () => muteSet('all')],
     ['Audio', 'muteMusic', 'Mute / unmute music', [], () => muteSet('music')],

@@ -105,9 +105,10 @@ fn read_req(r: &mut BufReader<TcpStream>) -> Option<Req> {
 }
 
 /// WebView2 (Windows): the cameras on the Cameras page open without a question popping up on the hall screen. Sound may
-/// play and be measured without a click first (the Audio meters, videos with sound). Every window of
+/// play and be measured without a click first (the Audio meters, videos with sound). Record › Program records the window
+/// called "... - Output" (the hall screen) without asking which window, where WebView2 allows it. Every window of
 /// the app must be made with the same arguments (they share one WebView2), and these keep Tauri's own defaults.
-pub const WV_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required";
+pub const WV_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required --auto-select-desktop-capture-source=Output";
 
 fn body_json(r: &mut BufReader<TcpStream>, req: &Req, max: u64) -> Option<Value> {
     if req.len > max { return None; }
@@ -186,7 +187,7 @@ fn route(req: &Req, r: &mut BufReader<TcpStream>, o: &mut Out, ctx: &Ctx) -> std
         "/__pres/open" if post => { open_folder(&ctx.pres); o.json(&json!({ "ok": true })) }
         p if p.starts_with("/__slide/") => static_file(req, o, &ctx.pres, &p[9..]),
         // Share: the read-only words feed for the livestream app on another computer (share.rs)
-        // Cameras › Multiview: every camera in a window of its own, to drag onto any monitor
+        // Cameras âº Multiview: every camera in a window of its own, to drag onto any monitor
         "/__multiview" if post => {
             if let Some(w) = ctx.app.get_webview_window("multiview") { let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus(); return o.json(&json!({ "ok": true })); }
             let u = format!("http://127.0.0.1:{}/multiview.html", ctx.port);
@@ -205,6 +206,10 @@ fn route(req: &Req, r: &mut BufReader<TcpStream>, o: &mut Out, ctx: &Ctx) -> std
         "/__share" => { let v = crate::share::info(&ctx.conf, ctx.port); o.json(&v) }
         "/__netscreen" => { let v = json!({ "port": ctx.port + 10, "addresses": crate::share::addresses() }); o.json(&v) }
         "/__cast" if post => { open_cast(); o.json(&json!({ "ok": true })) }
+        // Record: a recording is saved a piece at a time into Hall Media › Recordings
+        "/__rec/start" if post => { let v = rec_start(&ctx.media, &req.q("name"), &req.q("ext")); o.json(&v) }
+        "/__rec/add" if post => { let v = rec_add(&ctx.media, &req.q("f"), r, req.len); o.json(&v) }
+        "/__rec/list" => { let v = rec_list(&ctx.media); o.json(&v) }
         "/__media" => { let v = media_list(&ctx.media); o.json(&v) }
         "/__media/open" if post => { let s = req.q("sub"); open_folder(&if MEDIA_DIRS.contains(&s.as_str()) { ctx.media.join(&s) } else { ctx.media.clone() }); o.json(&json!({ "ok": true })) }
         "/__media/add" if post => { let v = media_add(&ctx.media, &req.q("to")); o.json(&v) }
@@ -391,7 +396,7 @@ fn stream_file(req: &Req, o: &mut Out, fp: &Path) -> std::io::Result<()> {
     Ok(())
 }
 /// Hall Media's own folders; files straight in Hall Media still work (older installs)
-pub const MEDIA_DIRS: &[&str] = &["Backgrounds", "Logos", "Photos", "Music", "Videos", "Stingers"];
+pub const MEDIA_DIRS: &[&str] = &["Backgrounds", "Logos", "Photos", "Music", "Videos", "Stingers", "Recordings"];
 fn media_kind(p: &Path) -> Option<&'static str> {
     let e = ext_of(p);
     if VIDEO.contains(&e.as_str()) { Some("video") } else if IMAGE.contains(&e.as_str()) { Some("image") } else if AUDIO.contains(&e.as_str()) { Some("audio") } else { None }
@@ -427,7 +432,7 @@ fn media_add(dir: &Path, to: &str) -> Value {
     let mut added: Vec<String> = Vec::new();
     for p in crate::slides::pick_many(what) {
         let Some(kind) = media_kind(&p) else { continue };
-        let sub = match kind { "audio" => "Music", "video" => if to == "Stingers" { "Stingers" } else { "Videos" }, _ => match to { "Logos" => "Logos", "Photos" => "Photos", _ => "Backgrounds" } };
+        let sub = match kind { "audio" => "Music", "video" => match to { "Stingers" => "Stingers", "Backgrounds" => "Backgrounds", _ => "Videos" }, _ => match to { "Logos" => "Logos", "Photos" => "Photos", _ => "Backgrounds" } };
         let d = dir.join(sub); let _ = fs::create_dir_all(&d);
         let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
         let ext = ext_of(&p);
@@ -436,6 +441,50 @@ fn media_add(dir: &Path, to: &str) -> Value {
         if fs::copy(&p, &q).is_ok() { added.push(format!("{}/{}", sub, q.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default())); }
     }
     json!({ "ok": true, "added": added })
+}
+/// Record (the Record page): the recording is sent here a few seconds at a time while it records, and each piece is
+/// added to its file in Hall Media âº Recordings, so a long recording is never held in memory and what was recorded
+/// is kept even if the app closes. Only files in Recordings, only .webm / .mp4.
+fn rec_start(dir: &Path, stem: &str, ext: &str) -> Value {
+    let ext = if ext == "mp4" { "mp4" } else { "webm" };
+    let stem: String = stem.chars().filter(|c| c.is_alphanumeric() || " -_()".contains(*c)).take(80).collect();
+    let stem = if stem.trim().is_empty() { "Recording".to_string() } else { stem.trim().to_string() };
+    let d = dir.join("Recordings");
+    if fs::create_dir_all(&d).is_err() { return json!({ "error": "The Recordings folder could not be made." }); }
+    let mut q = d.join(format!("{}.{}", stem, ext)); let mut n = 2;
+    while q.exists() { q = d.join(format!("{} ({}).{}", stem, n, ext)); n += 1; }
+    match fs::File::create(&q) {
+        Ok(_) => json!({ "ok": true, "file": q.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default() }),
+        Err(e) => json!({ "error": format!("The recording could not be started: {}", e) }),
+    }
+}
+fn rec_add(dir: &Path, f: &str, r: &mut BufReader<TcpStream>, len: u64) -> Value {
+    if len > 64 * 1024 * 1024 { return json!({ "error": "too big" }); }
+    let mut buf = vec![0u8; len as usize];
+    if r.read_exact(&mut buf).is_err() { return json!({ "error": "not received" }); }
+    let Some(f) = one_name(f) else { return json!({ "error": "bad name" }) };
+    let p = dir.join("Recordings").join(&f);
+    if !p.is_file() || !matches!(ext_of(&p).as_str(), "webm" | "mp4") { return json!({ "error": "no such recording" }); }
+    match fs::OpenOptions::new().append(true).open(&p).and_then(|mut x| x.write_all(&buf)) {
+        Ok(()) => json!({ "ok": true, "size": fs::metadata(&p).map(|m| m.len()).unwrap_or(0) }),
+        Err(e) => json!({ "error": format!("Could not save (is the disk full?): {}", e) }),
+    }
+}
+fn rec_list(dir: &Path) -> Value {
+    let d = dir.join("Recordings");
+    let mut v: Vec<(u64, Value)> = Vec::new();
+    if let Ok(rd) = fs::read_dir(&d) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if !p.is_file() || !matches!(ext_of(&p).as_str(), "webm" | "mp4") { continue; }
+            let m = e.metadata().ok();
+            let t = m.as_ref().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+            let file = p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            v.push((t, json!({ "file": file, "name": format!("Recordings/{}", file), "size": m.map(|m| m.len()).unwrap_or(0), "at": t * 1000 })));
+        }
+    }
+    v.sort_by(|a, b| b.0.cmp(&a.0));
+    json!({ "folder": d.to_string_lossy(), "items": v.into_iter().map(|x| x.1).collect::<Vec<_>>() })
 }
 /// the computer's own panel for wireless displays (Windows: Connect / Cast, Win+K; Mac: Displays, with AirPlay)
 fn open_cast() {

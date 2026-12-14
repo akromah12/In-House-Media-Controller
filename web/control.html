@@ -35,6 +35,7 @@
   <button data-tab="bg" title="Media: photos, backgrounds, videos (F1-F9)"><i class="bi bi-images"></i><span>Media</span></button>
   <button data-tab="video" title="Videos"><i class="bi bi-film"></i><span>Videos</span></button>
   <button data-tab="music" title="Music"><i class="bi bi-music-note-list"></i><span>Music</span></button>
+  <button data-tab="rec" title="Record: a camera or a screen, with sound, into a video file"><i class="bi bi-record-circle"></i><span>Record</span></button>
   <button data-tab="audio" title="Audio: sound levels, mute, and a warning when there is no sound"><i class="bi bi-soundwave"></i><span>Audio</span></button>
   <div class="side-gap"></div>
   <button data-tab="screens" title="The displays connected to this computer: which ones show the service"><i class="bi bi-display"></i><span>Screens</span></button>
@@ -50,6 +51,7 @@
       <span class="dot-pill" id="bsPill" title="BibleShow's Data output"><i></i>BibleShow</span>
     </div>
     <div class="outset">
+      <span class="recchip" id="recChip" style="display:none" title="Recording (Record)"></span>
       <span class="audchip" id="audChip" style="display:none" title="Sound levels (Audio): red when a watched input has no sound"></span>
       <span class="mutechip" id="muteChip" style="display:none" title="The app's sound to the hall is muted (Audio)"></span>
       <div class="input-group input-group-sm">
@@ -432,6 +434,35 @@
         </div>
       </div>
       <p class="hint">Click a song to get it ready (Preview), then <b>Out</b> or <kbd>Enter</kbd> plays it. <b>Hide</b> fades it out. Music plays through this computer's sound (the hall's speakers when they are connected to it).</p>
+    </div>
+
+    <div class="tab" id="t-rec">
+      <div class="d-flex align-items-center gap-2 mb-3 flex-wrap">
+        <button class="btn btn-danger recgo" id="recAll"><i class="bi bi-record-fill"></i> Record all</button>
+        <button class="btn btn-outline-secondary" id="recPauseAll" disabled><i class="bi bi-pause-fill"></i> Pause all</button>
+        <label class="input-group input-group-sm w-auto ms-auto"><span class="input-group-text">File names</span><input id="recName" class="form-control form-control-sm" style="width:160px" placeholder="Service"><span class="input-group-text">+ date, time, what</span></label>
+      </div>
+      <div class="row g-3">
+        <div class="col-xl-7">
+          <section class="setsec"><header><i class="bi bi-display"></i><div><h6>Program</h6><p>The hall screen as the hall sees it (the Output window), with the sound you pick.</p></div></header>
+            <div class="recpv"><video id="recPv" muted playsinline></video><div id="recPvNone"><i class="bi bi-display"></i><span>The Program shows here while it records</span></div></div>
+            <div class="d-flex align-items-center gap-2 mt-2 flex-wrap">
+              <button class="btn btn-sm btn-danger" id="recProgGo"><i class="bi bi-record-fill"></i> Record</button>
+              <button class="btn btn-sm btn-outline-secondary" id="recProgPause" disabled title="Pause / resume"><i class="bi bi-pause-fill"></i></button>
+              <div class="recstate" id="recProgState"></div>
+              <div class="ms-auto d-flex gap-1"><select id="recProgSnd" class="form-select form-select-sm" title="Sound: the mixer feed is best (Audio)"></select><select id="recProgQ" class="form-select form-select-sm w-auto"><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select></div>
+            </div>
+            <p class="hint mt-2 mb-0">If a list of windows comes up, pick the <b>Output</b> window. The hall screen must be showing (not hidden).</p>
+          </section>
+          <section class="setsec"><header><i class="bi bi-camera-reels"></i><div><h6>Single recordings</h6><p>A camera, a screen, or a sound input, each in its own file (e.g. the pulpit camera for the sermon video).</p></div><button class="btn btn-sm btn-outline-primary ms-auto" id="recAddIso"><i class="bi bi-plus-lg"></i> Add a single recording</button></header>
+            <div id="recIsos"></div>
+          </section>
+        </div>
+        <div class="col-xl-5">
+          <section class="setsec"><header><i class="bi bi-collection-play"></i><div><h6>Recordings</h6><p>Hall Media › Recordings. About 3.5 GB an hour for each 1080p recording.</p></div><button class="btn btn-sm btn-outline-secondary ms-auto" id="recOpen"><i class="bi bi-folder2-open"></i> Open folder</button></header>
+            <div id="recList"></div></section>
+        </div>
+      </div>
     </div>
 
     <div class="tab" id="t-audio">
