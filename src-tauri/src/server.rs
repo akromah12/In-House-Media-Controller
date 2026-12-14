@@ -183,6 +183,8 @@ fn route(req: &Req, r: &mut BufReader<TcpStream>, o: &mut Out, ctx: &Ctx) -> std
         // Share: the read-only words feed for the livestream app on another computer (share.rs)
         "/__share" if post => { crate::share::set(&ctx.conf, req.q("on") == "1"); let v = crate::share::info(&ctx.conf, ctx.port); o.json(&v) }
         "/__share" => { let v = crate::share::info(&ctx.conf, ctx.port); o.json(&v) }
+        "/__netscreen" => { let v = json!({ "port": ctx.port + 10, "addresses": crate::share::addresses() }); o.json(&v) }
+        "/__cast" if post => { open_cast(); o.json(&json!({ "ok": true })) }
         "/__media" => { let v = media_list(&ctx.media); o.json(&v) }
         "/__media/open" if post => { let s = req.q("sub"); open_folder(&if MEDIA_DIRS.contains(&s.as_str()) { ctx.media.join(&s) } else { ctx.media.clone() }); o.json(&json!({ "ok": true })) }
         "/__media/add" if post => { let v = media_add(&ctx.media, &req.q("to")); o.json(&v) }
@@ -414,6 +416,11 @@ fn media_add(dir: &Path, to: &str) -> Value {
         if fs::copy(&p, &q).is_ok() { added.push(format!("{}/{}", sub, q.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default())); }
     }
     json!({ "ok": true, "added": added })
+}
+/// the computer's own panel for wireless displays (Windows: Connect / Cast, Win+K; Mac: Displays, with AirPlay)
+fn open_cast() {
+    if cfg!(windows) { let _ = std::process::Command::new("explorer").arg("ms-settings-connectabledevices:devicediscovery").spawn(); }
+    else if cfg!(target_os = "macos") { let _ = std::process::Command::new("open").arg("x-apple.systempreferences:com.apple.preference.displays").spawn(); }
 }
 fn open_folder(p: &Path) {
     let _ = fs::create_dir_all(p);

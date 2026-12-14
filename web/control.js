@@ -877,6 +877,90 @@
     });
   }
   document.addEventListener('displays', () => { drawScreenList(); try { rdDrawn = ''; drawRundown(APP.state); } catch (e) {} });   // the rundown may not be ready yet
+  // ---------- Add a screen: a cable, wireless HDMI (Miracast), Apple TV (AirPlay), or a network screen (any device with a
+  // web browser on the same network: smart TV, tablet, phone, computer; from there also Chromecast / AirPlay).
+  // Network screens are output.json screens with net: true; netscreen.rs serves the hall screen page to them, read only.
+  let netInfo = null;
+  const netGet = async () => { try { netInfo = await (await fetch('/__netscreen', { cache: 'no-store' })).json(); } catch (e) { netInfo = null; } };
+  const netUrl = x => netInfo && netInfo.addresses && netInfo.addresses[0] ? `http://${netInfo.addresses[0]}:${netInfo.port}/output.html?screen=${encodeURIComponent(x.id)}` : '';
+  const netSave = async fn => { const L = clone(scrOut().screens || []); fn(L); await setOut({ screens: L }); };
+  let netKey = '';
+  async function drawNetScreens() {
+    const L = (scrOut().screens || []).filter(x => x.net), box = $('#netList');
+    if (L.length && !netInfo) await netGet();
+    const key = JSON.stringify([L, netInfo]); if (key === netKey) return; netKey = key;
+    $('#netWrap').style.display = L.length ? '' : 'none';
+    box.innerHTML = '';
+    for (const x of L) {
+      const url = netUrl(x), card = document.createElement('div'); card.className = 'scr-card' + (x.on ? ' on' : '');
+      card.innerHTML = `<i class="bi bi-${esc(x.icon || 'wifi')}"></i><div class="scr-info"><b>${esc(x.label || 'Screen ' + x.id)}</b><small>${url ? `<a href="${esc(url)}" target="_blank" class="netlink">${esc(url)}</a>` : 'No network found: connect this computer to the same network (Wi-Fi or cable) as the screen.'}</small></div>`
+        + `<button class="btn btn-sm btn-outline-secondary" data-copy title="Copy the address" ${url ? '' : 'disabled'}><i class="bi bi-clipboard"></i></button>`
+        + `<div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" ${x.on ? 'checked' : ''} data-on title="On: the screen can show the service"></div>`
+        + `<input class="form-control form-control-sm" data-name value="${esc(x.label || '')}" placeholder="Name, e.g. Lobby TV">`
+        + `<button class="btn btn-sm btn-link text-danger p-0" data-x title="Remove this screen"><i class="bi bi-trash"></i></button>`;
+      card.querySelector('[data-copy]').onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Address copied'); } catch (e) { toast(url, 'info'); } };
+      card.querySelector('[data-on]').onchange = e => netSave(S => { const y = S.find(z => z.id === x.id); if (y) y.on = e.target.checked; });
+      card.querySelector('[data-name]').onchange = e => netSave(S => { const y = S.find(z => z.id === x.id); if (y) y.label = e.target.value.trim(); });
+      card.querySelector('[data-x]').onclick = async () => { if (await ask('Remove "' + (x.label || 'Screen ' + x.id) + '"?', 'Its address stops working. You can add it again any time.', 'Remove')) netSave(S => { const i = S.findIndex(z => z.id === x.id); if (i >= 0) S.splice(i, 1); }); };
+      box.appendChild(card);
+    }
+  }
+  document.addEventListener('displays', () => { drawNetScreens(); });
+
+  const ADDSCR = [
+    ['cable', 'plug', 'HDMI cable', 'A TV or projector on a cable from this computer'],
+    ['wireless', 'broadcast', 'Wireless HDMI / Miracast', 'A wireless HDMI kit, a smart TV that "casts", a Miracast dongle'],
+    ['apple', 'apple', 'Apple TV (AirPlay)', 'An Apple TV or a TV with AirPlay'],
+    ['net', 'wifi', 'Smart TV, tablet, phone, Chromecast', 'Anything with a web browser on the same network'],
+  ];
+  const isMac = /Mac/i.test(navigator.platform || navigator.userAgent);
+  async function addScreen() {
+    let pick = '';
+    const r = await Swal.fire({
+      title: 'Add a screen', showConfirmButton: false, preConfirm: () => pick, showCancelButton: true, cancelButtonText: 'Close', width: 640,
+      html: '<div class="addscr">' + ADDSCR.map(([k, ic, t, d]) => `<button class="btn btn-outline-secondary" data-k="${k}"><i class="bi bi-${ic}"></i><b>${esc(t)}</b><small>${esc(d)}</small></button>`).join('') + '</div>',
+      didOpen: p => p.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { pick = b.dataset.k; Swal.clickConfirm(); }),
+    });
+    if (!r.isConfirmed) return;
+    const k = r.value, steps = (title, html, btn) => Swal.fire({ title, html: `<div class="addsteps">${html}</div>`, showCancelButton: !!btn, confirmButtonText: btn || 'OK', cancelButtonText: 'Close', width: 600 });
+    const after = '<p>It then shows up in <b>Displays connected to this computer</b>: switch it on and give it a name.</p>';
+    if (k === 'cable') return steps('HDMI cable', '<ol><li>Plug the cable into this computer and the TV / projector, and switch the TV to that input.</li>'
+      + (isMac ? '<li>On the Mac: System Settings › Displays: make it a separate display (not mirrored).</li>' : '<li>Press <kbd>Win</kbd> + <kbd>P</kbd> and choose <b>Extend</b>.</li>') + '</ol>' + after);
+    if (k === 'wireless') {
+      const x = await steps('Wireless HDMI / Miracast', (isMac
+        ? '<ol><li>Macs do not do Miracast. Use AirPlay (Apple TV), or a wireless HDMI kit whose sender plugs into the Mac (it works like a cable).</li></ol>'
+        : '<ol><li>Switch the receiver / TV on (its screen shows it is ready to connect).</li><li>Press <b>Open the wireless display panel</b> below (or <kbd>Win</kbd> + <kbd>K</kbd>) and pick the receiver.</li><li>Press <kbd>Win</kbd> + <kbd>P</kbd> and choose <b>Extend</b>, so it is a screen of its own and not a copy of this one.</li></ol>'
+          + '<p class="small text-body-secondary">A wireless HDMI kit with a sender that plugs into this computer needs none of this: it works like a cable.</p>') + after, isMac ? '' : 'Open the wireless display panel');
+      if (x.isConfirmed && !isMac) APP.post('/__cast');
+      return;
+    }
+    if (k === 'apple') {
+      if (isMac) {
+        const x = await steps('Apple TV (AirPlay)', '<ol><li>Click <b>Control Centre</b> (top right) › <b>Screen Mirroring</b> and pick the Apple TV.</li><li>Choose <b>Use As Separate Display</b> (not Mirror).</li></ol>' + after, 'Open Displays settings');
+        if (x.isConfirmed) APP.post('/__cast');
+        return;
+      }
+      const x = await steps('Apple TV (AirPlay)', '<p>Windows cannot send to an Apple TV by itself. Two ways:</p><ol><li><b>A network screen</b> on an iPad, iPhone or Mac: open its address in Safari, then AirPlay that screen to the Apple TV (Screen Mirroring).</li><li>An AirPlay sender app for Windows (it makes the Apple TV a display of this computer).</li></ol>', 'Add a network screen');
+      if (x.isConfirmed) return addNet('Apple TV', 'apple');
+      return;
+    }
+    return addNet('', 'wifi');
+  }
+  async function addNet(name, icon) {
+    const label = await askText('Name of this screen', name || 'Lobby TV'); if (!label) return;
+    let id = '';
+    await netSave(L => { id = String(Math.max(1, ...L.map(y => +y.id || 1)) + 1); L.push({ id, net: true, label, on: true, icon }); });
+    await netGet(); netKey = ''; await drawNetScreens();
+    const url = netUrl({ id });
+    await Swal.fire({ title: label + ': open this on the screen', width: 640, confirmButtonText: 'Done',
+      html: `<div class="addsteps">${url ? `<div class="netbig"><code>${esc(url)}</code></div>` : '<p>No network found: connect this computer to the network first.</p>'}
+        <ol><li>On the TV / tablet / phone, open its <b>web browser</b> and type this address (same Wi-Fi or network as this computer).</li>
+        <li>Make the browser full screen. Tap the screen once if it should play sound.</li>
+        <li><b>Chromecast</b>: open the address in Chrome on any computer, then ⋮ › Cast › Cast tab. <b>Apple TV</b>: open it in Safari on an iPad / iPhone / Mac, then Screen Mirroring.</li>
+        <li>The first time, Windows may ask whether the app may use the network: choose <b>Private networks</b> and Allow.</li></ol>
+        <p class="small text-body-secondary mb-0">The screen only shows the service: nothing can be changed from it. Lyrics followed from LyricDisplay show only on this computer's screens; the app's own songs, Bible, slides and graphics show everywhere.</p></div>` });
+  }
+  $('#scrAdd').onclick = addScreen;
 
   // ---------- presentations: slide pictures (made by the app from PowerPoint / Keynote / PDF / a folder of pictures)
   // the slides are pictures, so their words cannot change here; what can: the order, which slides are left out, the name
