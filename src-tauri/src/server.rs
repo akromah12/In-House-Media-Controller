@@ -104,9 +104,10 @@ fn read_req(r: &mut BufReader<TcpStream>) -> Option<Req> {
     Some(Req { method, path: decode(&raw), query, headers, len })
 }
 
-/// WebView2 (Windows): the cameras on the Cameras page open without a question popping up on the hall screen. Every window of
+/// WebView2 (Windows): the cameras on the Cameras page open without a question popping up on the hall screen. Sound may
+/// play and be measured without a click first (the Audio meters, videos with sound). Every window of
 /// the app must be made with the same arguments (they share one WebView2), and these keep Tauri's own defaults.
-pub const WV_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --use-fake-ui-for-media-stream";
+pub const WV_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required";
 
 fn body_json(r: &mut BufReader<TcpStream>, req: &Req, max: u64) -> Option<Value> {
     if req.len > max { return None; }

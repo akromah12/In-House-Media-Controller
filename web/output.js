@@ -80,12 +80,14 @@
     ov: [1, 2, 3, 4, 5, 6, 7, 8].map(n => slot($('#ov' + n))),
   };
 
+  // Audio › Mute: the app's sound to the hall (videos here; music is played by the Control window)
+  const hallMute = s => { const m = (s.settings && s.settings.mute) || {}; return !!(m.all || m.video); };
   function bgEl(b) {
     if (b.kind === 'image') { const i = document.createElement('img'); i.src = b.src; return i; }
     if (b.kind === 'video') {
       const v = document.createElement('video');
       v.src = b.src; v.autoplay = true; v.playsInline = true; v.loop = b.loop !== false;
-      v.muted = SMALL || VIEW !== 'program' || !b.sound;
+      v.muted = SMALL || VIEW !== 'program' || !b.sound || hallMute(APP.state); v.dataset.snd = b.sound ? '1' : '';
       v.addEventListener('canplay', () => v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }), { once: true });
       v.addEventListener('loadedmetadata', () => vsync(viewOf(APP.state)));
       return v;
@@ -135,7 +137,7 @@
     box.querySelectorAll(':scope > *').forEach(e => e.remove());
     if (own) {
       const v = document.createElement('video');
-      v.src = APP.media(own); v.playsInline = true; v.muted = SMALL || VIEW !== 'program';
+      v.src = APP.media(own); v.playsInline = true; v.muted = SMALL || VIEW !== 'program' || hallMute(APP.state);
       const end = () => { go(); v.remove(); };
       v.onloadedmetadata = () => setTimeout(go, (v.duration || 1) * 500);
       v.onended = end; v.onerror = end; setTimeout(end, 15000);
@@ -156,7 +158,7 @@
     const p = s.vplay, b = (VIEW === 'preview' && s.preview.bg) || s.program.bg, v = [...document.querySelectorAll('#bg video')].pop();
     if (!v || !p || !b || b.kind !== 'video' || b.src !== p.src || VIEW === 'preview' && s.preview.bg) return;
     v.loop = !!p.loop;
-    if (!SMALL && VIEW === 'program') { v.muted = !!p.muted; v.volume = Math.max(0, Math.min(1, p.vol == null ? 1 : p.vol)); }
+    if (!SMALL && VIEW === 'program') { v.muted = !!p.muted || hallMute(s); v.volume = Math.max(0, Math.min(1, p.vol == null ? 1 : p.vol)); }
     let t = p.paused ? p.pos : p.pos + (Date.now() - p.at) / 1000;
     if (v.duration) t = p.loop ? t % v.duration : Math.min(t, v.duration);
     if (v.readyState && Math.abs(v.currentTime - t) > 0.6) try { v.currentTime = t; } catch (e) {}
@@ -218,6 +220,9 @@
     const b = (VIEW === 'preview' && s.preview.bg) || P.bg || { kind: 'black' };   // Preview: a background waiting to go out
     L.bg.set([b.kind, b.src, b.name, b.loop, b.sound].join('|'), () => bgEl(b));
     vsync(s);
+    // mute / unmute what is already playing (a looping background video with sound has no player state)
+    const hm = hallMute(s);
+    document.querySelectorAll('#bg video').forEach(v => { if (hm) v.muted = true; else if (v.dataset.snd === '1' && !SMALL && VIEW === 'program' && !(s.vplay && s.vplay.src === b.src)) v.muted = false; });
 
     let m = VIEW === 'preview' ? s.preview.main : P.main;
     const follow = !!(m && m.type === 'bible' && m.follow);

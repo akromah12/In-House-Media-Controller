@@ -1817,6 +1817,7 @@
     if (au.dataset.src !== m.src) { au.dataset.src = m.src; au.src = m.src; }
     au.loop = !!m.loop;
     if (!mFading) au.volume = Math.max(0, Math.min(1, m.vol == null ? 0.8 : m.vol));
+    au.muted = !!((s.settings.mute || {}).all || (s.settings.mute || {}).music);
     let t = at(m); if (m.loop && au.duration) t %= au.duration;
     if (au.readyState && Math.abs(au.currentTime - t) > 0.8) try { au.currentTime = t; } catch (e) {}
     if (m.paused) au.pause(); else if (au.paused && !au.ended) au.play().catch(() => {});
@@ -2277,19 +2278,218 @@
   $('#mvGridSel').onchange = () => APP.change(s => { s.settings.mv = Object.assign({}, s.settings.mv, { grid: $('#mvGridSel').value }); });
   $('#mvPop').onclick = async () => { const r = await APP.post('/__multiview'); if (!r || !r.ok) window.open('multiview.html', 'ihmultiview', 'width=1280,height=720'); };
 
+  // ---------- Audio: the sound coming into this computer (the mixer's feed, a USB audio interface, a microphone, a
+  // capture card's sound): a live meter for each, and a warning everywhere when one that is watched goes quiet.
+  // settings.audio = { inputs: [{ id, name, dev, label, watch }], quietDb, quietSec, out }. Measured here only (the
+  // Control window); nothing is played out unless Listen is on.
+  const AUD = () => Object.assign({ inputs: [], quietDb: -50, quietSec: 10, out: '' }, APP.state.settings.audio || {});
+  const audSet = fn => APP.change(s => { s.settings.audio = Object.assign({ inputs: [], quietDb: -50, quietSec: 10, out: '' }, s.settings.audio || {}); fn(s.settings.audio); });
+  const audS = {};          // id -> { key, stream, an, buf, db, peak, quiet (since), alert, err, el (listen) }
+  let audCtx = null;
+  const audCtxOn = () => { audCtx = audCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audCtx.state === 'suspended') audCtx.resume().catch(() => {}); return audCtx; };
+  // the meters need sound to be allowed: the app allows it from the start; in a browser, after the first click
+  addEventListener('pointerdown', () => { if (audCtx && audCtx.state === 'suspended') audCtx.resume().catch(() => {}); }, true);
+  async function audOpen(inp) {
+    const key = inp.dev + '|' + inp.label;
+    if (audS[inp.id] && audS[inp.id].key === key) return;
+    audClose(inp.id);
+    const o = audS[inp.id] = { key, db: -100, peak: -100, quiet: Date.now(), alert: false };
+    try {
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      const d = devs.find(x => x.kind === 'audioinput' && x.deviceId === inp.dev) || devs.find(x => x.kind === 'audioinput' && x.label && x.label === inp.label);
+      const a = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };   // the real level, not "cleaned up"
+      if (d) a.deviceId = { exact: d.deviceId }; else if (inp.dev) a.deviceId = inp.dev;
+      const st = await navigator.mediaDevices.getUserMedia({ audio: a, video: false });
+      if (audS[inp.id] !== o) { st.getTracks().forEach(t => t.stop()); return; }
+      const ctx = audCtxOn();
+      o.stream = st; o.src = ctx.createMediaStreamSource(st); o.an = ctx.createAnalyser(); o.an.fftSize = 2048; o.buf = new Float32Array(o.an.fftSize);
+      o.src.connect(o.an);
+      st.getAudioTracks().forEach(t => t.onended = () => { o.err = true; });
+    } catch (e) { o.err = true; }
+  }
+  function audClose(id) {
+    const o = audS[id]; if (!o) return;
+    try { if (o.el) { o.el.pause(); o.el.srcObject = null; } if (o.src) o.src.disconnect(); if (o.stream) o.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    delete audS[id];
+  }
+  function audSync(s) {
+    const L = ((s.settings.audio || {}).inputs) || [];
+    L.forEach(audOpen);
+    Object.keys(audS).forEach(id => { if (!L.find(x => x.id === id)) audClose(id); });
+  }
+  APP.onState(audSync);
+  // a device that was unplugged and came back: open it again
+  setInterval(() => AUD().inputs.forEach(i => { const o = audS[i.id]; if (o && o.err) { audClose(i.id); audOpen(i); } }), 5000);
+
+  // measure ten times a second: the level (dB), a peak that falls back slowly, how long it has been quiet
+  const audDb = o => { o.an.getFloatTimeDomainData(o.buf); let sum = 0, pk = 0; for (const v of o.buf) { sum += v * v; const a = Math.abs(v); if (a > pk) pk = a; } return [Math.max(-100, 10 * Math.log10(sum / o.buf.length || 1e-10)), Math.max(-100, 20 * Math.log10(pk || 1e-10))]; };
+  const audFmt = ms => { const t = Math.round(ms / 1000); return t < 60 ? t + ' s' : Math.floor(t / 60) + ' min ' + (t % 60) + ' s'; };
+  function audState(inp) {
+    const o = audS[inp.id], A = AUD();
+    if (!o || o.err || !o.an) return { k: 'err', text: o && o.err ? 'Not found' : 'Starting…' };
+    if (audCtx && audCtx.state !== 'running') return { k: 'err', text: 'Click anywhere to start the meter' };
+    const q = o.quiet ? Date.now() - o.quiet : 0;
+    if (!inp.watch) return { k: o.db > A.quietDb ? 'ok' : 'idle', text: o.db > A.quietDb ? 'Sound' : 'Quiet (not watched)' };
+    if (o.alert) return { k: 'alert', text: 'NO SOUND for ' + audFmt(q) };
+    if (o.quiet && q > 1500) return { k: 'quiet', text: 'Quiet ' + audFmt(q) };
+    return { k: 'ok', text: 'Sound' };
+  }
+  setInterval(() => {
+    const A = AUD();
+    for (const inp of A.inputs) {
+      const o = audS[inp.id]; if (!o || !o.an || !audCtx || audCtx.state !== 'running') continue;
+      const [rms, pk] = audDb(o);
+      o.db = rms; o.peak = Math.max(pk, o.peak - 1.5);
+      if (rms > A.quietDb) { if (o.alert) { o.alert = false; toast('Sound is back: ' + inp.name, 'success'); } o.quiet = 0; }
+      else if (!o.quiet) o.quiet = Date.now();
+      if (inp.watch && o.quiet && !o.alert && Date.now() - o.quiet >= A.quietSec * 1000) { o.alert = true; toast('No sound from ' + inp.name + ' for ' + A.quietSec + ' s', 'error'); }
+      if (!inp.watch) o.alert = false;
+    }
+    audDraw();
+  }, 100);
+
+  // the meter: -60 dB .. 0 dB; green, then yellow from -18, red from -6; the peak as a line
+  const audPct = db => Math.max(0, Math.min(100, (db + 60) / 60 * 100));
+  const audMeter = () => '<div class="ameter"><i class="lv"></i><b class="pk"></b><span class="qz"></span></div>';
+  function audMeterSet(el, o, A) {
+    if (!el) return;
+    el.querySelector('.lv').style.width = (o && o.an ? audPct(o.db) : 0) + '%';
+    el.querySelector('.pk').style.left = (o && o.an ? audPct(o.peak) : 0) + '%';
+    el.querySelector('.qz').style.left = audPct(A.quietDb) + '%';
+  }
+  function audDraw() {
+    const A = AUD(), watched = A.inputs.filter(i => i.watch), bad = watched.filter(i => audS[i.id] && audS[i.id].alert);
+    // the top bar: every watched input, and red when one has no sound
+    const chip = $('#audChip');
+    if (chip) {
+      chip.style.display = A.inputs.length ? '' : 'none';
+      chip.className = 'audchip' + (bad.length ? ' alert' : watched.some(i => audState(i).k === 'quiet') ? ' quiet' : '');
+      const want = A.inputs.map(i => i.id).join('|');
+      if (chip.dataset.k !== want) { chip.dataset.k = want; chip.innerHTML = '<i class="bi bi-soundwave"></i>' + A.inputs.map(i => `<span class="amini" data-id="${i.id}" title="${esc(i.name)}"><i></i></span>`).join('') + '<b></b>'; }
+      A.inputs.forEach(i => { const m = chip.querySelector(`.amini[data-id="${i.id}"] i`), o = audS[i.id]; if (m) m.style.height = (o && o.an ? audPct(o.db) : 0) + '%'; });
+      chip.querySelector('b').textContent = bad.length ? 'NO SOUND: ' + bad.map(i => i.name).join(', ') : '';
+    }
+    const sb = $('#tabs button[data-tab="audio"]'); if (sb) sb.classList.toggle('alarm', !!bad.length);
+    if (!$('#t-audio').classList.contains('on')) return;
+    $$('#audList .acard').forEach(c => {
+      const inp = A.inputs.find(i => i.id === c.dataset.id); if (!inp) return;
+      const o = audS[inp.id], st = audState(inp);
+      audMeterSet(c.querySelector('.ameter'), o, A);
+      c.className = 'acard ' + st.k;
+      c.querySelector('.ast').textContent = st.text;
+      c.querySelector('.adb').textContent = o && o.an ? Math.round(o.db) + ' dB' : '';
+    });
+  }
+
+  // the Audio page
+  function drawAudio() {
+    const A = AUD();
+    $('#audQuiet').value = String(A.quietDb); $('#audSec').value = A.quietSec;
+    $('#audList').innerHTML = A.inputs.length ? A.inputs.map(i => `<div class="acard" data-id="${i.id}">
+        <div class="ahead"><i class="bi bi-mic"></i><div class="flex-grow-1"><b>${esc(i.name)}</b><small>${esc(i.label || 'the computer\'s sound input')}</small></div>
+          <span class="ast"></span><span class="adb"></span>
+          <div class="form-check form-switch m-0" title="Warn when this has no sound"><input class="form-check-input" type="checkbox" data-a="watch" ${i.watch ? 'checked' : ''}><label class="form-check-label small">Watch</label></div>
+          <button class="btn btn-sm ${audS[i.id] && audS[i.id].el && !audS[i.id].el.paused ? 'btn-primary' : 'btn-outline-secondary'}" data-a="listen" title="Listen on this computer (headphones)"><i class="bi bi-headphones"></i></button>
+          <button class="btn btn-sm btn-outline-secondary" data-a="edit" title="Settings"><i class="bi bi-gear"></i></button>
+          <button class="btn btn-sm btn-outline-danger" data-a="del" title="Remove"><i class="bi bi-trash"></i></button></div>
+        ${audMeter()}
+      </div>`).join('')
+      : '<div class="camnone"><i class="bi bi-mic-mute"></i><b>No audio inputs yet</b><span>Press <b>Add an audio input</b>: the mixer\'s feed into this computer (a USB audio interface or line in), a microphone, or a capture card\'s sound.</span></div>';
+    audOuts();
+    audDraw();
+  }
+  async function audDevices(kind) {
+    if (!navigator.mediaDevices) return [];
+    try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach(t => t.stop()); } catch (e) {}
+    return (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter(d => d.kind === kind);
+  }
+  async function audOuts() {
+    const outs = await audDevices('audiooutput'), A = AUD(), sel = $('#audOut');
+    sel.innerHTML = '<option value="">This computer\'s sound (the default)</option>' + outs.filter(d => d.deviceId && d.deviceId !== 'default').map(d => `<option value="${esc(d.deviceId)}" ${d.deviceId === A.out ? 'selected' : ''}>${esc(d.label || 'Output')}</option>`).join('');
+  }
+  async function audEdit(inp) {
+    const devs = await audDevices('audioinput');
+    const r = await Swal.fire({
+      title: inp ? 'Audio: ' + esc(inp.name) : 'Add an audio input', showCancelButton: true, confirmButtonText: inp ? 'Save' : 'Add', reverseButtons: true,
+      html: `<div class="text-start camform">
+        <label>Name <input id="aeName" class="form-control form-control-sm" value="${esc(inp ? inp.name : A_NAMES[AUD().inputs.length] || 'Audio ' + (AUD().inputs.length + 1))}"></label>
+        <label>Sound input on this computer <select id="aeDev" class="form-select form-select-sm">${devs.length ? devs.filter(d => d.deviceId !== 'communications').map((d, i) => `<option value="${esc(d.deviceId)}" data-l="${esc(d.label)}" ${inp && (d.deviceId === inp.dev || d.label === inp.label) ? 'selected' : ''}>${esc(d.label || 'Input ' + (i + 1))}</option>`).join('') : '<option value="">No sound input found</option>'}</select></label>
+        <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="aeWatch" ${!inp || inp.watch ? 'checked' : ''}><label class="form-check-label" for="aeWatch">Watch it: warn when there is no sound</label></div>
+        <p class="hint">The mixer's feed usually comes in through a USB audio interface, the line in, or a capture card (HDMI / SDI) that carries the sound.</p></div>`,
+      preConfirm: () => { const o = $('#aeDev').selectedOptions[0]; return { name: $('#aeName').value.trim() || 'Audio', dev: o ? o.value : '', label: o ? o.dataset.l || '' : '', watch: $('#aeWatch').checked }; },
+    });
+    if (!r.isConfirmed) return;
+    const id = inp ? inp.id : 'a' + Date.now().toString(36);
+    await audSet(a => { const i = a.inputs.findIndex(x => x.id === id), v = Object.assign({ id }, r.value); if (i >= 0) a.inputs[i] = v; else a.inputs.push(v); });
+    drawAudio();
+  }
+  const A_NAMES = ['Mixer (hall sound)', 'Livestream mix', 'Pulpit mic'];
+  // Listen: the input on this computer's sound output (or the one picked: headphones), so it is not sent to the hall
+  async function audListen(inp) {
+    const o = audS[inp.id]; if (!o || !o.stream) return toast('That input is not working yet', 'warning');
+    if (o.el && !o.el.paused) { o.el.pause(); return drawAudio(); }
+    o.el = o.el || new Audio(); o.el.srcObject = o.stream;
+    const out = AUD().out;
+    try { if (o.el.setSinkId) await o.el.setSinkId(out || ''); } catch (e) {}
+    o.el.play().catch(() => {});
+    if (!out) toast('Listening on this computer\'s sound output: pick your headphones under "Listen on" if that is the hall', 'info');
+    drawAudio();
+  }
+  $('#audAdd').onclick = () => audEdit(null);
+  $('#audQuiet').onchange = () => audSet(a => { a.quietDb = +$('#audQuiet').value; });
+  $('#audSec').onchange = () => audSet(a => { a.quietSec = Math.max(2, Math.min(600, +$('#audSec').value || 10)); });
+  $('#audOut').onchange = () => { const v = $('#audOut').value; audSet(a => { a.out = v; }); Object.values(audS).forEach(o => { if (o.el && o.el.setSinkId) o.el.setSinkId(v).catch(() => {}); }); };
+  $('#audList').onclick = async e => {
+    const b = e.target.closest('[data-a]'); if (!b || b.dataset.a === 'watch') return;
+    const id = b.closest('.acard').dataset.id, inp = AUD().inputs.find(x => x.id === id);
+    if (b.dataset.a === 'edit') return audEdit(inp);
+    if (b.dataset.a === 'listen') return audListen(inp);
+    if (b.dataset.a === 'del' && await ask('Remove ' + inp.name + '?', 'Its meter and warning go away.', 'Remove')) { await audSet(a => { a.inputs = a.inputs.filter(x => x.id !== id); }); drawAudio(); }
+  };
+  $('#audList').onchange = e => { const c = e.target.closest('[data-a="watch"]'); if (!c) return; const id = c.closest('.acard').dataset.id; audSet(a => { const x = a.inputs.find(y => y.id === id); if (x) x.watch = c.checked; }); };
+  $('#audChip').onclick = () => { tab('audio'); drawAudio(); };
+  $('#tabs button[data-tab="audio"]').addEventListener('click', drawAudio);
+  if ($('#t-audio').classList.contains('on')) drawAudio();
+
+  // Mute: the app's own sound to the hall (music, videos), all at once or one by one; settings.mute = { all, music, video }
+  const MUTE = () => APP.state.settings.mute || {};
+  const muteSet = (k, v) => APP.change(s => { const m = s.settings.mute = Object.assign({}, s.settings.mute); m[k] = v == null ? !m[k] : v; });
+  const muted = k => !!(MUTE().all || MUTE()[k]);
+  function drawMute() {
+    const M = MUTE();
+    [['all', '#muteAll'], ['music', '#muteMusic'], ['video', '#muteVideo']].forEach(([k, sel]) => {
+      const b = $(sel); if (!b) return;
+      const on = !!M[k];
+      b.classList.toggle('btn-danger', on); b.classList.toggle('btn-outline-secondary', !on);
+      b.querySelector('i').className = 'bi bi-' + (on ? 'volume-mute-fill' : 'volume-up');
+    });
+    const chip = $('#muteChip'); if (chip) chip.style.display = M.all || M.music || M.video ? '' : 'none';
+    if (chip) chip.textContent = M.all ? 'MUTED' : 'Muted: ' + [M.music && 'music', M.video && 'videos'].filter(Boolean).join(', ');
+  }
+  $('#muteAll').onclick = () => muteSet('all');
+  $('#muteMusic').onclick = () => muteSet('music');
+  $('#muteVideo').onclick = () => muteSet('video');
+  $('#muteChip').onclick = () => { tab('audio'); drawAudio(); };
+  APP.onState(drawMute);
+
   // ---------- Dashboard: every input as a card: what it shows (on the hall screen, in Preview, or ready), its overlay,
   // Preview / Out / Hide (the same as the bar on top of its own page), and a gear that opens its page
   const DASH = [
     ['lyrics', 'Lyrics', 'music-note-beamed', 'lyrics'], ['bible', 'Bible', 'book', 'bible'], ['pres', 'Slides', 'easel2', 'pres'],
     ['announce', 'Announcement', 'megaphone', 'announce'], ['graphics', 'Graphics', 'window-fullscreen', 'graphics'],
     ['lt', 'Lower third', 'person-badge', 'lt'], ['ticker', 'Ticker', 'newspaper', 'ticker'], ['bug', 'Logo bug', 'patch-check', 'anim'],
-    ['spin', 'Spinning logo', 'arrow-repeat', 'anim'], ['cams', 'Camera', 'camera-video', 'cams'], ['layouts', 'Layout', 'columns-gap', 'layouts'], ['bg', 'Background', 'image', 'bg'], ['video', 'Video', 'film', 'video'], ['music', 'Music', 'music-note-list', 'music'],
+    ['spin', 'Spinning logo', 'arrow-repeat', 'anim'], ['cams', 'Camera', 'camera-video', 'cams'], ['layouts', 'Layout', 'columns-gap', 'layouts'], ['audio', 'Audio', 'soundwave', 'audio'], ['bg', 'Background', 'image', 'bg'], ['video', 'Video', 'film', 'video'], ['music', 'Music', 'music-note-list', 'music'],
   ];
   // what a card shows: { st: 'on' | 'pv' | '', text, sub, img, dark }
   function dashOf(sec, s) {
     const pg = s.program.main, pv = s.preview.main;
     const main = t => isT(pg, t) ? ['on', pg] : isT(pv, t) ? ['pv', pv] : ['', null];
     const ovAt = (L, k) => L.findIndex(o => o && o.kind === k);
+    if (sec === 'audio') {
+      const A = AUD(), bad = A.inputs.filter(i => i.watch && audS[i.id] && audS[i.id].alert), M = s.settings.mute || {};
+      if (!A.inputs.length) return { st: '', big: 'soundwave', text: 'Add an audio input', sub: M.all ? 'MUTED' : '' };
+      return { st: bad.length ? 'on' : '', big: bad.length ? 'volume-mute' : 'soundwave', text: bad.length ? 'NO SOUND: ' + bad.map(i => i.name).join(', ') : 'Sound OK', sub: A.inputs.map(i => i.name + ' ' + (audS[i.id] && audS[i.id].an ? Math.round(audS[i.id].db) + ' dB' : '-')).join(' · ') + (M.all ? ' · MUTED' : '') };
+    }
     if (sec === 'cams' || sec === 'layouts') {
       const want = m => isT(m, 'cam') && (m.layout === 'full') === (sec === 'cams'), m = want(pg) ? pg : want(pv) ? pv : null, st = m ? (m === pg ? 'on' : 'pv') : '';
       if (sec === 'cams') { const c = camById(m ? m.cams[0] : camSel) || picCams()[0]; return c ? { st, cam: c, text: c.name, sub: m ? '' : 'Picked' } : { st, text: 'Add a camera', big: 'camera-video' }; }
@@ -2400,6 +2600,10 @@ if (d.cam) {
     ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => ['Backgrounds', 'bg' + n, 'Background ' + n + ' to Preview', ['F' + n], () => bgs[n - 1] && bgPreview(bgs[n - 1].b)]),
     ['Rundown', 'rdNext', 'Rundown: next to Preview', [], () => $('#rdNext').click()],
     ['Rundown', 'rdGo', 'Rundown: Go', [], () => $('#rdGo').click()],
+    ['Audio', 'muteAll', 'Mute / unmute all the app’s sound', ['M'], () => muteSet('all')],
+    ['Audio', 'muteMusic', 'Mute / unmute music', [], () => muteSet('music')],
+    ['Audio', 'muteVideo', 'Mute / unmute videos', [], () => muteSet('video')],
+    ['Audio', 'audPage', 'Open Audio', [], () => { tab('audio'); drawAudio(); }],
     ['Cameras', 'camPick', 'The picked camera, full screen, to Preview', ['V'], () => camPick()],
     ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => ['Cameras', 'cam' + n, 'Camera ' + n + ' full screen to Preview', [], () => { const c = picCams()[n - 1]; if (c) camFull(c.id, false); }]),
     ...LAYS.filter(l => l[0] !== 'full').map(([k, t]) => ['Layouts', 'lay-' + k, t + ' to Preview', [], () => { CL.lay = k; camSave(); camPv(); }]),
