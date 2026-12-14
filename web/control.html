@@ -32,7 +32,7 @@
   <button data-tab="lt" title="Lower third (N)"><i class="bi bi-person-badge"></i><span>Lower third</span></button>
   <button data-tab="ticker" title="Ticker (T)"><i class="bi bi-newspaper"></i><span>Ticker</span></button>
   <button data-tab="anim" title="Logos and animations"><i class="bi bi-stars"></i><span>Logos</span></button>
-  <button data-tab="bg" title="Backgrounds (F1-F9)"><i class="bi bi-image"></i><span>Backgrounds</span></button>
+  <button data-tab="bg" title="Media: photos, backgrounds, videos (F1-F9)"><i class="bi bi-images"></i><span>Media</span></button>
   <button data-tab="video" title="Videos"><i class="bi bi-film"></i><span>Videos</span></button>
   <button data-tab="music" title="Music"><i class="bi bi-music-note-list"></i><span>Music</span></button>
   <button data-tab="audio" title="Audio: sound levels, mute, and a warning when there is no sound"><i class="bi bi-soundwave"></i><span>Audio</span></button>
@@ -370,13 +370,9 @@
         <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="vidSound"><label class="form-check-label" for="vidSound">Videos with sound</label></div>
         <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="vidOnce"><label class="form-check-label" for="vidOnce">Videos play once</label></div>
       </div>
-      <h6>Hall Media <span class="text-body-secondary small">your own pictures and videos</span>
-        <button class="btn btn-sm btn-link" data-add="Backgrounds"><i class="bi bi-plus-lg"></i> Add files</button><button class="btn btn-sm btn-link" id="openMedia"><i class="bi bi-folder2-open"></i> Open folder</button><button class="btn btn-sm btn-link" id="refreshMedia"><i class="bi bi-arrow-clockwise"></i> Refresh</button></h6>
-      <div class="tiles" id="mediaTiles"></div>
-      <h6>Moving backgrounds</h6>
-      <div class="tiles" id="motionTiles"></div>
-      <h6>Backgrounds</h6>
-      <div class="tiles" id="stillTiles"></div>
+      <div class="mdbar" id="mdBar"></div>
+      <div id="mdSecs"></div>
+      <p class="hint mt-2">Your own files are kept in the Hall Media folder, one folder per section (Photos, Backgrounds, Videos). <button class="btn btn-sm btn-link p-0" id="openMedia"><i class="bi bi-folder2-open"></i> Open folder</button> · <button class="btn btn-sm btn-link p-0" id="refreshMedia"><i class="bi bi-arrow-clockwise"></i> Refresh</button></p>
     </div>
 
     <div class="tab" id="t-video">
@@ -534,7 +530,7 @@
                 <label>From the bottom <input type="range" class="form-range" id="dsBottom" min="0" max="40"></label>
               </div>
               <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="dsShadow"><label class="form-check-label" for="dsShadow">Shadow under the texts</label></div>
-              <p class="hint">Your own pictures and videos: Backgrounds › Hall Media › Open folder, then Refresh.</p>
+              <p class="hint">Your own pictures and videos: Media › Open folder, then Refresh.</p>
               <h6 class="mt-2">Text</h6>
               <select id="dsEl" class="form-select form-select-sm"></select>
               <div class="form-check form-switch mt-1"><input class="form-check-input" type="checkbox" id="dsShow"><label class="form-check-label" for="dsShow">Show it</label></div>

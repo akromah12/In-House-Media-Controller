@@ -771,12 +771,31 @@
         el.appendChild(t);
       }
     };
-    draw($('#mediaTiles'), M, 'Put pictures and videos in the Hall Media folder, then Refresh.');
-    draw($('#motionTiles'), O, 'None.');
-    draw($('#stillTiles'), S, 'None.');
+    // Media: one section per kind (the Hall Media folder: Photos, Backgrounds, Videos; anything else: Other)
+    const own = f => M.filter(x => f(allMedia.find(i => APP.media(i.name) === x.b.src) || {}));
+    const SECS = [
+      ['photos', 'Photos', 'camera', own(i => i.folder === 'Photos' && i.kind === 'image'), 'Photos', 'Put pictures in Hall Media › Photos, or Add photos.'],
+      ['bgs', 'Backgrounds', 'image', own(i => i.folder === 'Backgrounds' && i.kind === 'image').concat(S), 'Backgrounds', 'None.'],
+      ['moving', 'Moving backgrounds', 'stars', O.concat(own(i => i.folder === 'Backgrounds' && i.kind === 'video')), 'Backgrounds', 'None.'],
+      ['videos', 'Videos', 'film', own(i => i.folder === 'Videos' && i.kind === 'video'), 'Videos', 'Put videos in Hall Media › Videos, or Add videos.'],
+    ];
+    const used = new Set(SECS.flatMap(x => x[3]));
+    const other = M.filter(x => !used.has(x));
+    if (other.length) SECS.push(['other', 'Other', 'folder', other, '', '']);
+    bgs = SECS.flatMap(x => x[3]);
+    const pick = SECS.some(x => x[0] === store.get('mdSec', 'all')) ? store.get('mdSec', 'all') : 'all';
+    $('#mdBar').innerHTML = [['all', 'All', 'grid', bgs]].concat(SECS).map(([k, l, ic, L]) => `<button class="btn btn-sm ${pick === k ? 'btn-primary' : 'btn-outline-secondary'}" data-md="${k}"><i class="bi bi-${ic}"></i> ${l} <span class="badge">${L.length}</span></button>`).join('');
+    $('#mdSecs').innerHTML = SECS.map(([k, l, ic, L, dir]) => `<section class="mdsec" data-md="${k}" ${pick !== 'all' && pick !== k ? 'hidden' : ''}><h6><i class="bi bi-${ic}"></i> ${l} <span class="text-body-secondary small">${L.length}</span>${dir ? `<button class="btn btn-sm btn-link ms-auto" data-mdadd="${dir}"><i class="bi bi-plus-lg"></i> Add ${l.toLowerCase()}</button>` : ''}</h6><div class="tiles"></div></section>`).join('');
+    SECS.forEach(([k, l, ic, L, dir, empty]) => draw($(`#mdSecs .mdsec[data-md="${k}"] .tiles`), L, empty));
     $$('.tile').forEach(t => t.classList.toggle('live', t.dataset.key === bgKey(APP.state.program.bg)));
     document.dispatchEvent(new Event('bgs'));
   }
+  $('#mdBar').onclick = e => { const b = e.target.closest('[data-md]'); if (b) { store.set('mdSec', b.dataset.md); loadBgs(); } };
+  $('#mdSecs').onclick = async e => {
+    const b = e.target.closest('[data-mdadd]'); if (!b) return;
+    const r = await APP.post('/__media/add?to=' + b.dataset.mdadd);
+    if (r && r.added && r.added.length) { toast(r.added.length === 1 ? 'Added ' + r.added[0].split('/').pop() : 'Added ' + r.added.length + ' files'); await loadBgs(); }
+  };
   $('#refreshMedia').onclick = loadBgs;
   $('#openMedia').onclick = () => APP.post('/__media/open');
   $('#black').onclick = () => setBg({ kind: 'black' });
@@ -2574,7 +2593,7 @@
     ['lyrics', 'Lyrics', 'music-note-beamed', 'lyrics'], ['bible', 'Bible', 'book', 'bible'], ['pres', 'Slides', 'easel2', 'pres'],
     ['announce', 'Announcement', 'megaphone', 'announce'], ['graphics', 'Graphics', 'window-fullscreen', 'graphics'],
     ['lt', 'Lower third', 'person-badge', 'lt'], ['ticker', 'Ticker', 'newspaper', 'ticker'], ['bug', 'Logo bug', 'patch-check', 'anim'],
-    ['spin', 'Spinning logo', 'arrow-repeat', 'anim'], ['cams', 'Camera', 'camera-video', 'cams'], ['layouts', 'Layout', 'columns-gap', 'layouts'], ['checks', 'Checks', 'clipboard-check', 'checks'], ['audio', 'Audio', 'soundwave', 'audio'], ['bg', 'Background', 'image', 'bg'], ['video', 'Video', 'film', 'video'], ['music', 'Music', 'music-note-list', 'music'],
+    ['spin', 'Spinning logo', 'arrow-repeat', 'anim'], ['cams', 'Camera', 'camera-video', 'cams'], ['layouts', 'Layout', 'columns-gap', 'layouts'], ['checks', 'Checks', 'clipboard-check', 'checks'], ['audio', 'Audio', 'soundwave', 'audio'], ['bg', 'Media', 'image', 'bg'], ['video', 'Video', 'film', 'video'], ['music', 'Music', 'music-note-list', 'music'],
   ];
   // what a card shows: { st: 'on' | 'pv' | '', text, sub, img, dark }
   function dashOf(sec, s) {
@@ -2619,7 +2638,7 @@
       const f = m ? m.file : d && d.slides[0];
       return { st, img: d && f ? slideUrl(d.name, f) : '', contain: true, text: d ? '' : 'Import a presentation', sub: d ? (d.title || d.name) + (m ? ' · ' + (m.index + 1) + ' of ' + m.count : '') : '' };
     }
-    if (sec === 'announce') { const [st, m] = main('announce'), f = m ? m.fields : { headline: $('#anHead').value, kicker: $('#anKicker').value }; return { st, text: (f.headline && f.headline !== '-' ? f.headline : 'Write an announcement'), sub: f.kicker && f.kicker !== '-' ? f.kicker : '' }; }
+    if (sec === 'announce') { const [st, m] = main('announce'), f = m ? (m.fields || {}) : { headline: $('#anHead').value, kicker: $('#anKicker').value }; return { st, text: (f.headline && f.headline !== '-' ? f.headline : 'Write an announcement'), sub: f.kicker && f.kicker !== '-' ? f.kicker : '' }; }
     if (sec === 'graphics') { const [st, m] = main('screen'); return { st, text: m ? (m.label || m.name) : scName(scSel), sub: m ? '' : 'Ready', big: 'window-fullscreen' }; }
     if (sec === 'bg') {
       const b = s.preview.bg || s.program.bg, st = s.preview.bg ? 'pv' : '';
@@ -2699,7 +2718,7 @@ if (d.cam) {
     ['Overlays', 'spin', 'Spin', ['R'], () => ovPreview('spin')],
     ['Overlays', 'opener', 'Opener', ['O'], () => fx('logo')],
     ...(B.campReveal ? [['Overlays', 'camp', 'Camp reveal', ['C'], () => fx('camp')]] : []),
-    ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => ['Backgrounds', 'bg' + n, 'Background ' + n + ' to Preview', ['F' + n], () => bgs[n - 1] && bgPreview(bgs[n - 1].b)]),
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => ['Media', 'bg' + n, 'Media ' + n + ' to Preview', ['F' + n], () => bgs[n - 1] && bgPreview(bgs[n - 1].b)]),
     ['Rundown', 'rdNext', 'Rundown: next to Preview', [], () => $('#rdNext').click()],
     ['Rundown', 'rdGo', 'Rundown: Go', [], () => $('#rdGo').click()],
     ['Show', 'checks', 'Run the checks (before the service)', [], () => { tab('checks'); drawChecks(); chkGo(); }],

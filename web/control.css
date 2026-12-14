@@ -499,3 +499,10 @@ details summary { cursor: pointer; }
 .chkrow.fail > i { color: #ef4444; }
 .chkman { display: flex; align-items: center; gap: 8px; padding: 6px 2px; border-bottom: 1px solid var(--ih-line); font-size: 13.5px; cursor: pointer; }
 .chkman input:checked + span { text-decoration: line-through; color: var(--bs-secondary-color); }
+
+/* ---------- Media: sections */
+.mdbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.mdbar .badge { background: rgba(127,127,127,.25); color: inherit; font-weight: 600; margin-left: 2px; }
+.mdsec { margin-bottom: 18px; }
+.mdsec > h6 { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.mdsec > h6 .btn-link { font-size: 12px; }
