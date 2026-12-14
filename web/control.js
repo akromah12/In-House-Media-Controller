@@ -2472,19 +2472,119 @@
   $('#muteChip').onclick = () => { tab('audio'); drawAudio(); };
   APP.onState(drawMute);
 
+  // ---------- Checks: before the program or service, everything checked in one go. Each check is a problem (red),
+  // a warning (yellow) or fine (green), with a button that fixes it or opens where to fix it. Things the app cannot
+  // see (the projector is on, the mics...) are a list the operator ticks; settings.checklist keeps that list.
+  const CHK_DEF = ['Projector / TVs switched on and on the right input', 'Mics and the mixer checked', 'Livestream computer ready', 'Clicker / remote has batteries'];
+  let chkLast = store.get('chkLast', null);         // { at, fail, warn, ok }
+  const chkTimeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
+  const fileOk = async src => { try { const r = await fetch(src, { method: 'HEAD', cache: 'no-store' }); return r.ok; } catch (e) { return false; } };
+  async function chkRun() {
+    const s = APP.state, R = [];
+    const add = (group, k, title, detail, fix) => R.push({ group, k, title, detail: detail || '', fix });
+    const go = t => ({ label: 'Open', run: () => tab(t) });
+    // the hall screen
+    await displays();
+    const D = out.displays || [], O = out.output || {};
+    if (!out.displays) add('Hall screen', 'warn', 'The hall screen could not be checked', 'Only in the app.');
+    else {
+      add('Hall screen', out.visible ? 'ok' : 'fail', out.visible ? 'The hall screen is showing' : 'The hall screen is hidden', '', out.visible ? null : { label: 'Show it', run: () => setOut({ show: true }) });
+      add('Hall screen', D.length > 1 ? 'ok' : 'warn', D.length > 1 ? D.length + ' displays connected' : 'Only one display is connected', D.length > 1 ? 'The hall screen is on ' + (scrMainDisplay() || 'the second display') : 'Plug in the projector / TV, or the hall screen covers this monitor.', D.length > 1 ? null : go('screens'));
+      add('Hall screen', O.full !== false ? 'ok' : 'warn', O.full !== false ? 'Full screen is on' : 'Full screen is off', '', O.full !== false ? null : { label: 'Turn on', run: () => setOut({ full: true, show: true }) });
+      const ex = (O.screens || []).filter(x => x.on);
+      if (ex.length) add('Hall screen', 'ok', ex.length + ' more screen' + (ex.length > 1 ? 's' : '') + ' on', ex.map(x => x.label || 'Screen ' + x.id).join(', '));
+    }
+    // lyrics and Bible
+    if (s.settings.lyrics === 'ld') add('Lyrics and Bible', ldInfo && ldInfo.connected ? 'ok' : 'fail', ldInfo && ldInfo.connected ? 'LyricDisplay is connected' : 'LyricDisplay is not connected', ldInfo && ldInfo.connected ? '' : 'Start LyricDisplay on this computer, or check its address in Settings.', go('settings'));
+    else add('Lyrics and Bible', songs.length ? 'ok' : 'fail', songs.length ? songs.length + ' songs in the library' : 'No songs found', songs.length ? '' : 'Add your song folders in Settings › Song library.', songs.length ? null : go('settings'));
+    const set = s.setlist || [], names = new Set(songs.map(x => x.name || x)), lost = set.filter(n => s.settings.lyrics !== 'ld' && songs.length && !names.has(n));
+    add('Lyrics and Bible', !set.length ? 'warn' : lost.length ? 'fail' : 'ok', !set.length ? 'The song set list is empty' : lost.length ? lost.length + ' song' + (lost.length > 1 ? 's' : '') + ' in the set list not found' : set.length + ' songs in the set list', lost.map(short).join(', '), go('lyrics'));
+    if (s.settings.bible === 'bs') { const ok = $('#bsPill').classList.contains('ok'); add('Lyrics and Bible', ok ? 'ok' : 'fail', ok ? 'BibleShow is connected' : 'BibleShow is not sending verses', ok ? '' : 'Turn on its Data output, and check the folder in Settings.', go('settings')); }
+    add('Lyrics and Bible', (s.bibleList || []).length ? 'ok' : 'warn', (s.bibleList || []).length ? (s.bibleList.length + ' scriptures ready') : 'No scriptures in the Bible set list', '', go('bible'));
+    // the rundown: every cue's slides, pictures, videos and music are there
+    const cues = (s.rundown || []).filter(x => !x.head);
+    if (!cues.length) add('Rundown', 'warn', 'The rundown is empty', 'Fine if you run the service without one.', go('rundown'));
+    else {
+      const miss = [];
+      for (const it of cues) {
+        const c = it.cue || {}, lab = it.label || 'a cue';
+        if (c.main && c.main.type === 'slide' && !decks.find(d => d.name === c.main.deck)) miss.push(lab + ' (slides: ' + c.main.deck + ')');
+        if (c.main && c.main.type === 'cam' && !(c.main.cams || []).every(id => camById(id))) miss.push(lab + ' (a camera that was removed)');
+        for (const src of [c.bg && c.bg.src, c.music && c.music.src].filter(x => x && x.startsWith('/'))) if (!(await fileOk(src))) miss.push(lab + ' (' + decodeURIComponent(src.split('/').pop()) + ')');
+        if (c.song && s.settings.lyrics !== 'ld' && songs.length && !names.has(c.song)) miss.push(lab + ' (song: ' + short(c.song) + ')');
+      }
+      add('Rundown', miss.length ? 'fail' : 'ok', miss.length ? miss.length + ' cue' + (miss.length > 1 ? 's are' : ' is') + ' missing something' : cues.length + ' cues, everything they use is there', miss.join(' · '), go('rundown'));
+    }
+    if (decks.length) add('Rundown', 'ok', decks.length + ' presentation' + (decks.length > 1 ? 's' : '') + ' ready');
+    // cameras: each one opens (PTZ cameras are not moved: only their address is checked)
+    for (const c of picCams()) {
+      let ok = false; try { await chkTimeout(APP.camStream(c), 5000); ok = true; } catch (e) {}
+      add('Cameras', ok ? 'ok' : 'fail', c.name + (ok ? ' is working' : ' is not found'), ok ? '' : 'Is it plugged in? ' + (c.label || ''), go('cams'));
+    }
+    for (const c of cams().filter(x => x.ptz && x.ptz.brand)) add('Cameras', c.ptz.ip ? 'ok' : 'warn', c.name + (c.ptz.ip ? ': PTZ at ' + c.ptz.ip : ': PTZ has no IP address'), c.ptz.ip ? 'Not moved by the check: try it on the PTZ page.' : '', go(c.ptz.ip ? 'ptz' : 'cams'));
+    // sound
+    const A = AUD();
+    for (const i of A.inputs.filter(x => x.watch)) {
+      const o = audS[i.id];
+      const st = !o || o.err || !o.an ? 'fail' : o.db > A.quietDb ? 'ok' : 'warn';
+      add('Sound', st, i.name + (st === 'ok' ? ': sound is coming in (' + Math.round(o.db) + ' dB)' : st === 'warn' ? ': no sound right now' : ': not found'), st === 'warn' ? 'Fine if nothing is playing yet; make a sound to test it.' : '', go('audio'));
+    }
+    if (!A.inputs.length) add('Sound', 'warn', 'No audio input is watched', 'Add the mixer\'s feed on the Audio page to be warned when there is no sound.', go('audio'));
+    const M = s.settings.mute || {};
+    if (M.all || M.music || M.video) add('Sound', 'warn', M.all ? 'All the app\'s sound is muted' : 'Muted: ' + [M.music && 'music', M.video && 'videos'].filter(Boolean).join(', '), '', { label: 'Unmute', run: () => APP.change(x => { x.settings.mute = {}; }) });
+    else add('Sound', 'ok', 'The app\'s sound is not muted');
+    // what is up now
+    const P = s.program;
+    if (P.main || P.ov.some(Boolean)) add('Now', 'warn', 'Something is on the hall screen now', what(P.main) || 'An overlay', { label: 'Clear all', run: () => APP.change(x => { x.program.main = null; x.program.ov = x.program.ov.map(() => null); }) });
+    else add('Now', 'ok', 'The hall screen is clear, ready to start');
+    return R;
+  }
+  const CHK = { fail: ['x-circle-fill', 'Problem'], warn: ['exclamation-triangle-fill', 'Check'], ok: ['check-circle-fill', 'Fine'] };
+  let chkR = null;
+  function drawChecks() {
+    const list = (APP.state.settings.checklist || CHK_DEF), ticks = store.get('chkTicks', {});
+    $('#chkManual').innerHTML = list.map((t, i) => `<label class="chkman"><input type="checkbox" class="form-check-input" data-i="${i}" ${ticks[t] ? 'checked' : ''}> <span>${esc(t)}</span><button class="btn btn-sm btn-link text-danger p-0 ms-auto" data-del="${i}" title="Remove"><i class="bi bi-x"></i></button></label>`).join('');
+    if (!chkR) { $('#chkSum').innerHTML = chkLast ? `Last checked ${new Date(chkLast.at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Not checked yet: press <b>Run the checks</b>.'; $('#chkList').innerHTML = ''; return; }
+    const n = k => chkR.filter(x => x.k === k).length, done = list.filter(t => ticks[t]).length;
+    $('#chkSum').className = 'chksum ' + (n('fail') ? 'fail' : n('warn') ? 'warn' : 'ok');
+    $('#chkSum').innerHTML = (n('fail') ? `<b>${n('fail')} problem${n('fail') > 1 ? 's' : ''}</b>` : n('warn') ? '<b>Almost ready</b>' : '<b>Ready</b>') + ` · ${n('ok')} fine · ${n('warn')} to check · ${n('fail')} problems · your list ${done} of ${list.length}`;
+    let g = '';
+    $('#chkList').innerHTML = chkR.map((x, i) => (x.group !== g ? `<h6 class="chkg">${esc(g = x.group)}</h6>` : '') + `<div class="chkrow ${x.k}"><i class="bi bi-${CHK[x.k][0]}"></i><div class="flex-grow-1"><b>${esc(x.title)}</b>${x.detail ? `<small>${esc(x.detail)}</small>` : ''}</div>${x.fix ? `<button class="btn btn-sm btn-outline-secondary" data-fix="${i}">${esc(x.fix.label)}</button>` : ''}</div>`).join('');
+  }
+  async function chkGo() {
+    const b = $('#chkRun'); b.disabled = true; b.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Checking…';
+    try { chkR = await chkRun(); } catch (e) { console.error(e); toast('A check could not run', 'warning'); }
+    b.disabled = false; b.innerHTML = '<i class="bi bi-play-circle"></i> Run the checks again';
+    if (chkR) { chkLast = { at: Date.now(), fail: chkR.filter(x => x.k === 'fail').length, warn: chkR.filter(x => x.k === 'warn').length, ok: chkR.filter(x => x.k === 'ok').length }; store.set('chkLast', chkLast); }
+    drawChecks();
+    if (typeof drawDash === 'function') drawDash(APP.state);
+  }
+  $('#chkRun').onclick = chkGo;
+  $('#chkList').onclick = async e => { const b = e.target.closest('[data-fix]'); if (!b) return; const x = chkR[+b.dataset.fix]; await x.fix.run(); if (!['Open'].includes(x.fix.label)) setTimeout(chkGo, 600); };
+  $('#chkManual').onchange = e => { const c = e.target.closest('[data-i]'); if (!c) return; const t = (APP.state.settings.checklist || CHK_DEF)[+c.dataset.i], k = store.get('chkTicks', {}); if (c.checked) k[t] = 1; else delete k[t]; store.set('chkTicks', k); drawChecks(); };
+  $('#chkManual').onclick = e => { const b = e.target.closest('[data-del]'); if (!b) return; e.preventDefault(); APP.change(s => { const L = (s.settings.checklist || CHK_DEF).slice(); L.splice(+b.dataset.del, 1); s.settings.checklist = L; }).then(drawChecks); };
+  $('#chkAdd').onclick = async () => { const t = await askText('Add to your list', ''); if (t && t.trim()) { await APP.change(s => { s.settings.checklist = (s.settings.checklist || CHK_DEF).concat(t.trim()); }); drawChecks(); } };
+  $('#chkUntick').onclick = () => { store.set('chkTicks', {}); drawChecks(); };
+  $('#tabs button[data-tab="checks"]').addEventListener('click', () => { drawChecks(); if (!chkR) chkGo(); });
+  if ($('#t-checks').classList.contains('on')) { drawChecks(); chkGo(); }
+
   // ---------- Dashboard: every input as a card: what it shows (on the hall screen, in Preview, or ready), its overlay,
   // Preview / Out / Hide (the same as the bar on top of its own page), and a gear that opens its page
   const DASH = [
     ['lyrics', 'Lyrics', 'music-note-beamed', 'lyrics'], ['bible', 'Bible', 'book', 'bible'], ['pres', 'Slides', 'easel2', 'pres'],
     ['announce', 'Announcement', 'megaphone', 'announce'], ['graphics', 'Graphics', 'window-fullscreen', 'graphics'],
     ['lt', 'Lower third', 'person-badge', 'lt'], ['ticker', 'Ticker', 'newspaper', 'ticker'], ['bug', 'Logo bug', 'patch-check', 'anim'],
-    ['spin', 'Spinning logo', 'arrow-repeat', 'anim'], ['cams', 'Camera', 'camera-video', 'cams'], ['layouts', 'Layout', 'columns-gap', 'layouts'], ['audio', 'Audio', 'soundwave', 'audio'], ['bg', 'Background', 'image', 'bg'], ['video', 'Video', 'film', 'video'], ['music', 'Music', 'music-note-list', 'music'],
+    ['spin', 'Spinning logo', 'arrow-repeat', 'anim'], ['cams', 'Camera', 'camera-video', 'cams'], ['layouts', 'Layout', 'columns-gap', 'layouts'], ['checks', 'Checks', 'clipboard-check', 'checks'], ['audio', 'Audio', 'soundwave', 'audio'], ['bg', 'Background', 'image', 'bg'], ['video', 'Video', 'film', 'video'], ['music', 'Music', 'music-note-list', 'music'],
   ];
   // what a card shows: { st: 'on' | 'pv' | '', text, sub, img, dark }
   function dashOf(sec, s) {
     const pg = s.program.main, pv = s.preview.main;
     const main = t => isT(pg, t) ? ['on', pg] : isT(pv, t) ? ['pv', pv] : ['', null];
     const ovAt = (L, k) => L.findIndex(o => o && o.kind === k);
+    if (sec === 'checks') {
+      if (!chkLast) return { st: '', big: 'clipboard-check', text: 'Not checked yet', sub: 'Run the checks before the service' };
+      return { st: chkLast.fail ? 'on' : '', big: chkLast.fail ? 'x-circle' : chkLast.warn ? 'exclamation-triangle' : 'check-circle', text: chkLast.fail ? chkLast.fail + ' problem' + (chkLast.fail > 1 ? 's' : '') : chkLast.warn ? 'Almost ready' : 'Ready', sub: 'Checked ' + new Date(chkLast.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · ' + chkLast.warn + ' to check' };
+    }
     if (sec === 'audio') {
       const A = AUD(), bad = A.inputs.filter(i => i.watch && audS[i.id] && audS[i.id].alert), M = s.settings.mute || {};
       if (!A.inputs.length) return { st: '', big: 'soundwave', text: 'Add an audio input', sub: M.all ? 'MUTED' : '' };
@@ -2536,7 +2636,7 @@
       box.innerHTML = DASH.map(([sec, name, ic, page]) => `<div class="dcard" data-sec="${sec}">
         <div class="dhead"><i class="bi bi-${ic}"></i><b>${name}</b><span class="dov"></span><button class="dgear" data-go="${page}" title="Open ${name}"><i class="bi bi-gear"></i></button></div>
         <div class="dthumb"><span class="dst"></span><div class="dimg"></div><div class="dtxt"><b></b><small></small></div></div>
-        <div class="dbtns"><button class="btn btn-sm btn-outline-primary" data-a="pv" title="Preview"><i class="bi bi-eye"></i></button><button class="btn btn-sm btn-danger" data-a="out" title="Out"><i class="bi bi-play-fill"></i> Out</button><button class="btn btn-sm btn-outline-secondary" data-a="hide" title="${sec === 'bg' ? 'Black' : 'Hide'}"><i class="bi bi-eye-slash"></i></button>${OVDEF[sec] != null ? `<select class="form-select form-select-sm dovsel" title="Which overlay it uses">${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}">Overlay ${n}</option>`).join('')}</select>` : ''}</div>
+        <div class="dbtns">${sec === 'checks' ? '<button class="btn btn-sm btn-primary" data-a="chk"><i class="bi bi-play-circle"></i> Run the checks</button>' : sec === 'audio' ? '<button class="btn btn-sm btn-outline-secondary" data-a="mute" title="Mute / unmute all the app sound (M)"><i class="bi bi-volume-mute"></i> Mute all</button>' : `<button class="btn btn-sm btn-outline-primary" data-a="pv" title="Preview"><i class="bi bi-eye"></i></button><button class="btn btn-sm btn-danger" data-a="out" title="Out"><i class="bi bi-play-fill"></i> Out</button><button class="btn btn-sm btn-outline-secondary" data-a="hide" title="${sec === 'bg' ? 'Black' : 'Hide'}"><i class="bi bi-eye-slash"></i></button>`}${OVDEF[sec] != null ? `<select class="form-select form-select-sm dovsel" title="Which overlay it uses">${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}">Overlay ${n}</option>`).join('')}</select>` : ''}</div>
       </div>`).join('');
     }
     for (const c of box.children) {
@@ -2559,6 +2659,8 @@ if (d.cam) {
   $('#dashGrid').onclick = e => {
     const g = e.target.closest('[data-go]'); if (g) { tab(g.dataset.go); const sec = g.closest('.dcard').dataset.sec; const p = $(`.pob[data-sec="${sec}"]`); if (p) setTimeout(() => p.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50); return; }
     const b = e.target.closest('[data-a]'); if (!b) return;
+    if (b.dataset.a === 'chk') { tab('checks'); drawChecks(); return chkGo(); }
+    if (b.dataset.a === 'mute') return muteSet('all');
     const sec = b.closest('.dcard').dataset.sec, t = $(`.pob[data-sec="${sec}"] [data-a="${b.dataset.a}"]`);
     if (t) t.click(); else if (b.dataset.a === 'pv') toast('Click a background on its page', 'info');
   };
@@ -2600,6 +2702,7 @@ if (d.cam) {
     ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => ['Backgrounds', 'bg' + n, 'Background ' + n + ' to Preview', ['F' + n], () => bgs[n - 1] && bgPreview(bgs[n - 1].b)]),
     ['Rundown', 'rdNext', 'Rundown: next to Preview', [], () => $('#rdNext').click()],
     ['Rundown', 'rdGo', 'Rundown: Go', [], () => $('#rdGo').click()],
+    ['Show', 'checks', 'Run the checks (before the service)', [], () => { tab('checks'); drawChecks(); chkGo(); }],
     ['Audio', 'muteAll', 'Mute / unmute all the app’s sound', ['M'], () => muteSet('all')],
     ['Audio', 'muteMusic', 'Mute / unmute music', [], () => muteSet('music')],
     ['Audio', 'muteVideo', 'Mute / unmute videos', [], () => muteSet('video')],

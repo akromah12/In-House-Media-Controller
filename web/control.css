@@ -481,3 +481,21 @@ details summary { cursor: pointer; }
 .mutebig { font-weight: 700; }
 .side button.alarm { color: #fff; background: #ef4444; animation: audblink 1s steps(2) infinite; }
 @keyframes audblink { 50% { opacity: .55; } }
+
+/* ---------- Checks */
+.chksum { font-size: 13px; padding: 4px 12px; border-radius: 999px; background: var(--bs-secondary-bg); }
+.chksum.ok { background: #16a34a; color: #fff; }
+.chksum.warn { background: #ca8a04; color: #fff; }
+.chksum.fail { background: #dc2626; color: #fff; }
+.chkg { margin: 14px 0 6px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color); }
+.chkg:first-child { margin-top: 0; }
+.chkrow { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--ih-line); border-radius: 9px; margin-bottom: 6px; background: var(--ih-panel); }
+.chkrow > i { font-size: 18px; }
+.chkrow b { display: block; font-size: 13.5px; font-weight: 600; }
+.chkrow small { display: block; font-size: 12px; color: var(--bs-secondary-color); }
+.chkrow.ok > i { color: #22c55e; }
+.chkrow.warn > i { color: #eab308; }
+.chkrow.fail { border-color: #ef4444; }
+.chkrow.fail > i { color: #ef4444; }
+.chkman { display: flex; align-items: center; gap: 8px; padding: 6px 2px; border-bottom: 1px solid var(--ih-line); font-size: 13.5px; cursor: pointer; }
+.chkman input:checked + span { text-decoration: line-through; color: var(--bs-secondary-color); }
