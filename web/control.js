@@ -64,15 +64,25 @@
   // ---------- tabs
   const tab = name => { $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name)); $$('.tab').forEach(t => t.classList.toggle('on', t.id === 't-' + name)); store.set('tab', name); };
   $$('#tabs button').forEach(b => b.onclick = () => tab(b.dataset.tab));
-  tab(store.get('tab', 'lyrics'));
+  // Settings: the links at the top scroll to their section
+  $('#setNav').onclick = e => { const a = e.target.closest('a'); if (!a) return; e.preventDefault(); const t = $(a.getAttribute('href')); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); $$('#setNav a').forEach(x => x.classList.toggle('on', x === a)); };
+  // Designs is in Settings now (it was a page of its own)
+  if (store.get('tab') === 'design') { store.set('tab', 'settings'); setTimeout(() => { const d = $('#designs'); if (d) d.scrollIntoView(); }, 300); }
+  tab(store.get('tab', 'dash'));
   if (!$('.tab.on')) tab('lyrics');
 
   // ---------- describe what is up
+  // a camera item (Cameras page); a function declaration, so the status line can use it before the Cameras code has run
+  function camDesc(m) {
+    const C = APP.state.settings.cams || [], L = { pip: 'Picture in picture', side: 'Camera + slides / words', two: 'Two cameras', quad: 'Multiview' };
+    return (L[m.layout] ? L[m.layout] + ': ' : '') + (m.cams || []).map(id => (C.find(c => c.id === id) || {}).name || 'Camera').join(' + ') + (m.with ? ' with ' + what(m.with) : '');
+  }
   const what = m => !m ? '' : m.type === 'lyrics' ? 'Lyrics' + (APP.state.settings.lyrics !== 'ld' && APP.state.live ? ': ' + String(APP.state.live.song).split('/').pop() : '') + (m.layout === 'lt' ? ' (lower third)' : '')
     : m.type === 'bible' ? (m.follow ? 'Bible: follows BibleShow' : 'Bible: ' + (m.ref || '')) + (m.layout === 'lt' ? ' (lower third)' : '')
     : m.type === 'announce' ? 'Announcement: ' + ((m.fields || {}).headline || '')
     : m.type === 'screen' ? 'Graphic: ' + (m.label || m.name)
-    : m.type === 'slide' ? m.deck + ': slide ' + (m.index + 1) + ' of ' + m.count : m.type;
+    : m.type === 'slide' ? m.deck + ': slide ' + (m.index + 1) + ' of ' + m.count
+    : m.type === 'cam' ? 'Camera: ' + camDesc(m) : m.type;
 
   // ---------- state to buttons
   let last = store.get('lastWords', 'lyrics');   // A: the last of Lyrics / Bible
@@ -664,7 +674,7 @@
   const upNext = () => { $('#ltKind').value = 'upnext'; ltForm(); return ovPreview('lt'); };
   const ticker = () => ovPreview('ticker');
 
-  // ---------- backgrounds: Hall Media, moving backgrounds, stills (the first nine get the keys 1-9)
+  // ---------- backgrounds: Hall Media, moving backgrounds, stills (the first nine get the keys F1-F9: Settings › Shortcuts)
   $('#vidSound').checked = store.get('vidSound', false); $('#vidSound').onchange = () => store.set('vidSound', $('#vidSound').checked);
   $('#vidOnce').checked = store.get('vidOnce', false); $('#vidOnce').onchange = () => store.set('vidOnce', $('#vidOnce').checked);
   $('#stinger').onchange = () => APP.change(s => { s.settings.stinger = $('#stinger').checked; });
@@ -761,12 +771,31 @@
         el.appendChild(t);
       }
     };
-    draw($('#mediaTiles'), M, 'Put pictures and videos in the Hall Media folder, then Refresh.');
-    draw($('#motionTiles'), O, 'None.');
-    draw($('#stillTiles'), S, 'None.');
+    // Media: one section per kind (the Hall Media folder: Photos, Backgrounds, Videos; anything else: Other)
+    const own = f => M.filter(x => f(allMedia.find(i => APP.media(i.name) === x.b.src) || {}));
+    const SECS = [
+      ['photos', 'Photos', 'camera', own(i => i.folder === 'Photos' && i.kind === 'image'), 'Photos', 'Put pictures in Hall Media › Photos, or Add photos.'],
+      ['bgs', 'Backgrounds', 'image', own(i => i.folder === 'Backgrounds' && i.kind === 'image').concat(S), 'Backgrounds', 'None.'],
+      ['moving', 'Moving backgrounds', 'stars', O.concat(own(i => i.folder === 'Backgrounds' && i.kind === 'video')), 'Backgrounds', 'None.'],
+      ['videos', 'Videos', 'film', own(i => i.folder === 'Videos' && i.kind === 'video'), 'Videos', 'Put videos in Hall Media › Videos, or Add videos.'],
+    ];
+    const used = new Set(SECS.flatMap(x => x[3]));
+    const other = M.filter(x => !used.has(x));
+    if (other.length) SECS.push(['other', 'Other', 'folder', other, '', '']);
+    bgs = SECS.flatMap(x => x[3]);
+    const pick = SECS.some(x => x[0] === store.get('mdSec', 'all')) ? store.get('mdSec', 'all') : 'all';
+    $('#mdBar').innerHTML = [['all', 'All', 'grid', bgs]].concat(SECS).map(([k, l, ic, L]) => `<button class="btn btn-sm ${pick === k ? 'btn-primary' : 'btn-outline-secondary'}" data-md="${k}"><i class="bi bi-${ic}"></i> ${l} <span class="badge">${L.length}</span></button>`).join('');
+    $('#mdSecs').innerHTML = SECS.map(([k, l, ic, L, dir]) => `<section class="mdsec" data-md="${k}" ${pick !== 'all' && pick !== k ? 'hidden' : ''}><h6><i class="bi bi-${ic}"></i> ${l} <span class="text-body-secondary small">${L.length}</span>${dir ? `<button class="btn btn-sm btn-link ms-auto" data-mdadd="${dir}"><i class="bi bi-plus-lg"></i> Add ${l.toLowerCase()}</button>` : ''}</h6><div class="tiles"></div></section>`).join('');
+    SECS.forEach(([k, l, ic, L, dir, empty]) => draw($(`#mdSecs .mdsec[data-md="${k}"] .tiles`), L, empty));
     $$('.tile').forEach(t => t.classList.toggle('live', t.dataset.key === bgKey(APP.state.program.bg)));
     document.dispatchEvent(new Event('bgs'));
   }
+  $('#mdBar').onclick = e => { const b = e.target.closest('[data-md]'); if (b) { store.set('mdSec', b.dataset.md); loadBgs(); } };
+  $('#mdSecs').onclick = async e => {
+    const b = e.target.closest('[data-mdadd]'); if (!b) return;
+    const r = await APP.post('/__media/add?to=' + b.dataset.mdadd);
+    if (r && r.added && r.added.length) { toast(r.added.length === 1 ? 'Added ' + r.added[0].split('/').pop() : 'Added ' + r.added.length + ' files'); await loadBgs(); }
+  };
   $('#refreshMedia').onclick = loadBgs;
   $('#openMedia').onclick = () => APP.post('/__media/open');
   $('#black').onclick = () => setBg({ kind: 'black' });
@@ -877,6 +906,90 @@
     });
   }
   document.addEventListener('displays', () => { drawScreenList(); try { rdDrawn = ''; drawRundown(APP.state); } catch (e) {} });   // the rundown may not be ready yet
+  // ---------- Add a screen: a cable, wireless HDMI (Miracast), Apple TV (AirPlay), or a network screen (any device with a
+  // web browser on the same network: smart TV, tablet, phone, computer; from there also Chromecast / AirPlay).
+  // Network screens are output.json screens with net: true; netscreen.rs serves the hall screen page to them, read only.
+  let netInfo = null;
+  const netGet = async () => { try { netInfo = await (await fetch('/__netscreen', { cache: 'no-store' })).json(); } catch (e) { netInfo = null; } };
+  const netUrl = x => netInfo && netInfo.addresses && netInfo.addresses[0] ? `http://${netInfo.addresses[0]}:${netInfo.port}/output.html?screen=${encodeURIComponent(x.id)}` : '';
+  const netSave = async fn => { const L = clone(scrOut().screens || []); fn(L); await setOut({ screens: L }); };
+  let netKey = '';
+  async function drawNetScreens() {
+    const L = (scrOut().screens || []).filter(x => x.net), box = $('#netList');
+    if (L.length && !netInfo) await netGet();
+    const key = JSON.stringify([L, netInfo]); if (key === netKey) return; netKey = key;
+    $('#netWrap').style.display = L.length ? '' : 'none';
+    box.innerHTML = '';
+    for (const x of L) {
+      const url = netUrl(x), card = document.createElement('div'); card.className = 'scr-card' + (x.on ? ' on' : '');
+      card.innerHTML = `<i class="bi bi-${esc(x.icon || 'wifi')}"></i><div class="scr-info"><b>${esc(x.label || 'Screen ' + x.id)}</b><small>${url ? `<a href="${esc(url)}" target="_blank" class="netlink">${esc(url)}</a>` : 'No network found: connect this computer to the same network (Wi-Fi or cable) as the screen.'}</small></div>`
+        + `<button class="btn btn-sm btn-outline-secondary" data-copy title="Copy the address" ${url ? '' : 'disabled'}><i class="bi bi-clipboard"></i></button>`
+        + `<div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" ${x.on ? 'checked' : ''} data-on title="On: the screen can show the service"></div>`
+        + `<input class="form-control form-control-sm" data-name value="${esc(x.label || '')}" placeholder="Name, e.g. Lobby TV">`
+        + `<button class="btn btn-sm btn-link text-danger p-0" data-x title="Remove this screen"><i class="bi bi-trash"></i></button>`;
+      card.querySelector('[data-copy]').onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Address copied'); } catch (e) { toast(url, 'info'); } };
+      card.querySelector('[data-on]').onchange = e => netSave(S => { const y = S.find(z => z.id === x.id); if (y) y.on = e.target.checked; });
+      card.querySelector('[data-name]').onchange = e => netSave(S => { const y = S.find(z => z.id === x.id); if (y) y.label = e.target.value.trim(); });
+      card.querySelector('[data-x]').onclick = async () => { if (await ask('Remove "' + (x.label || 'Screen ' + x.id) + '"?', 'Its address stops working. You can add it again any time.', 'Remove')) netSave(S => { const i = S.findIndex(z => z.id === x.id); if (i >= 0) S.splice(i, 1); }); };
+      box.appendChild(card);
+    }
+  }
+  document.addEventListener('displays', () => { drawNetScreens(); });
+
+  const ADDSCR = [
+    ['cable', 'plug', 'HDMI cable', 'A TV or projector on a cable from this computer'],
+    ['wireless', 'broadcast', 'Wireless HDMI / Miracast', 'A wireless HDMI kit, a smart TV that "casts", a Miracast dongle'],
+    ['apple', 'apple', 'Apple TV (AirPlay)', 'An Apple TV or a TV with AirPlay'],
+    ['net', 'wifi', 'Smart TV, tablet, phone, Chromecast', 'Anything with a web browser on the same network'],
+  ];
+  const isMac = /Mac/i.test(navigator.platform || navigator.userAgent);
+  async function addScreen() {
+    let pick = '';
+    const r = await Swal.fire({
+      title: 'Add a screen', showConfirmButton: false, preConfirm: () => pick, showCancelButton: true, cancelButtonText: 'Close', width: 640,
+      html: '<div class="addscr">' + ADDSCR.map(([k, ic, t, d]) => `<button class="btn btn-outline-secondary" data-k="${k}"><i class="bi bi-${ic}"></i><b>${esc(t)}</b><small>${esc(d)}</small></button>`).join('') + '</div>',
+      didOpen: p => p.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { pick = b.dataset.k; Swal.clickConfirm(); }),
+    });
+    if (!r.isConfirmed) return;
+    const k = r.value, steps = (title, html, btn) => Swal.fire({ title, html: `<div class="addsteps">${html}</div>`, showCancelButton: !!btn, confirmButtonText: btn || 'OK', cancelButtonText: 'Close', width: 600 });
+    const after = '<p>It then shows up in <b>Displays connected to this computer</b>: switch it on and give it a name.</p>';
+    if (k === 'cable') return steps('HDMI cable', '<ol><li>Plug the cable into this computer and the TV / projector, and switch the TV to that input.</li>'
+      + (isMac ? '<li>On the Mac: System Settings › Displays: make it a separate display (not mirrored).</li>' : '<li>Press <kbd>Win</kbd> + <kbd>P</kbd> and choose <b>Extend</b>.</li>') + '</ol>' + after);
+    if (k === 'wireless') {
+      const x = await steps('Wireless HDMI / Miracast', (isMac
+        ? '<ol><li>Macs do not do Miracast. Use AirPlay (Apple TV), or a wireless HDMI kit whose sender plugs into the Mac (it works like a cable).</li></ol>'
+        : '<ol><li>Switch the receiver / TV on (its screen shows it is ready to connect).</li><li>Press <b>Open the wireless display panel</b> below (or <kbd>Win</kbd> + <kbd>K</kbd>) and pick the receiver.</li><li>Press <kbd>Win</kbd> + <kbd>P</kbd> and choose <b>Extend</b>, so it is a screen of its own and not a copy of this one.</li></ol>'
+          + '<p class="small text-body-secondary">A wireless HDMI kit with a sender that plugs into this computer needs none of this: it works like a cable.</p>') + after, isMac ? '' : 'Open the wireless display panel');
+      if (x.isConfirmed && !isMac) APP.post('/__cast');
+      return;
+    }
+    if (k === 'apple') {
+      if (isMac) {
+        const x = await steps('Apple TV (AirPlay)', '<ol><li>Click <b>Control Centre</b> (top right) › <b>Screen Mirroring</b> and pick the Apple TV.</li><li>Choose <b>Use As Separate Display</b> (not Mirror).</li></ol>' + after, 'Open Displays settings');
+        if (x.isConfirmed) APP.post('/__cast');
+        return;
+      }
+      const x = await steps('Apple TV (AirPlay)', '<p>Windows cannot send to an Apple TV by itself. Two ways:</p><ol><li><b>A network screen</b> on an iPad, iPhone or Mac: open its address in Safari, then AirPlay that screen to the Apple TV (Screen Mirroring).</li><li>An AirPlay sender app for Windows (it makes the Apple TV a display of this computer).</li></ol>', 'Add a network screen');
+      if (x.isConfirmed) return addNet('Apple TV', 'apple');
+      return;
+    }
+    return addNet('', 'wifi');
+  }
+  async function addNet(name, icon) {
+    const label = await askText('Name of this screen', name || 'Lobby TV'); if (!label) return;
+    let id = '';
+    await netSave(L => { id = String(Math.max(1, ...L.map(y => +y.id || 1)) + 1); L.push({ id, net: true, label, on: true, icon }); });
+    await netGet(); netKey = ''; await drawNetScreens();
+    const url = netUrl({ id });
+    await Swal.fire({ title: label + ': open this on the screen', width: 640, confirmButtonText: 'Done',
+      html: `<div class="addsteps">${url ? `<div class="netbig"><code>${esc(url)}</code></div>` : '<p>No network found: connect this computer to the network first.</p>'}
+        <ol><li>On the TV / tablet / phone, open its <b>web browser</b> and type this address (same Wi-Fi or network as this computer).</li>
+        <li>Make the browser full screen. Tap the screen once if it should play sound.</li>
+        <li><b>Chromecast</b>: open the address in Chrome on any computer, then ⋮ › Cast › Cast tab. <b>Apple TV</b>: open it in Safari on an iPad / iPhone / Mac, then Screen Mirroring.</li>
+        <li>The first time, Windows may ask whether the app may use the network: choose <b>Private networks</b> and Allow.</li></ol>
+        <p class="small text-body-secondary mb-0">The screen only shows the service: nothing can be changed from it. Lyrics followed from LyricDisplay show only on this computer's screens; the app's own songs, Bible, slides and graphics show everywhere.</p></div>` });
+  }
+  $('#scrAdd').onclick = addScreen;
 
   // ---------- presentations: slide pictures (made by the app from PowerPoint / Keynote / PDF / a folder of pictures)
   // the slides are pictures, so their words cannot change here; what can: the order, which slides are left out, the name
@@ -1061,15 +1174,16 @@
     const first = $('#kjList .it'); if (first) { first.click(); return Promise.resolve(); }
     $('#kjQ').focus(); toast('Find a verse first', 'info'); return null;
   };
-  const MAIN = { lyrics: { pv: () => lyrics(), t: 'lyrics' }, bible: { pv: biblePreview, t: 'bible' }, pres: { pv: () => pres(), t: 'slide' }, announce: { pv: anPreview, t: 'announce' }, graphics: { pv: () => scPreview(), t: 'screen' } };
+  const MAIN = { lyrics: { pv: () => lyrics(), t: 'lyrics' }, bible: { pv: biblePreview, t: 'bible' }, pres: { pv: () => pres(), t: 'slide' }, announce: { pv: anPreview, t: 'announce' }, graphics: { pv: () => scPreview(), t: 'screen' }, cams: { pv: () => camPick(), t: 'cam', is: m => isT(m, 'cam') && m.layout === 'full' }, layouts: { pv: () => camPv(), t: 'cam', is: m => isT(m, 'cam') && m.layout !== 'full' } };
   const isT = (m, t) => !!(m && m.type === t);
   const secOut = async sec => {
     const S = MAIN[sec];
-    if (!isT(APP.state.preview.main, S.t)) { const r = S.pv(); if (!r) return; await r; }
-    if (!isT(APP.state.preview.main, S.t)) return;
+    const ok = m => S.is ? S.is(m) : isT(m, S.t);
+    if (!ok(APP.state.preview.main)) { const r = S.pv(); if (!r) return; await r; }
+    if (!ok(APP.state.preview.main)) return;
     return APP.change(s => { s.program.main = liveMain(s.preview.main); s.program.words = true; });
   };
-  const secHide = sec => APP.change(s => { if (isT(s.program.main, MAIN[sec].t)) s.program.main = null; });
+  const secHide = sec => APP.change(s => { const S = MAIN[sec]; if (S.is ? S.is(s.program.main) : isT(s.program.main, S.t)) s.program.main = null; });
   const bgOut = () => APP.change(s => { if (!s.preview.bg) return; s.program.bg = s.preview.bg; s.preview.bg = null; vstart(s, s.program.bg); if (s.settings.stinger) s.fx = { kind: 'stinger', id: Date.now() }; });
   $$('.pob').forEach(p => {
     const sec = p.dataset.sec, ov = OVDEF[sec] != null;
@@ -1094,6 +1208,7 @@
     else if (sec === 'bg') { on = false; pv = !!s.preview.bg; }
     else if (sec === 'video') { on = !!vLive(s); pv = !!(s.preview.bg && s.preview.bg.kind === 'video'); }
     else if (sec === 'music') { on = !!(s.music && !s.music.paused); pv = !!s.preview.music; }
+    else if (sec === 'cams' || sec === 'layouts') { const f = m => isT(m, 'cam') && (m.layout === 'full') === (sec === 'cams'); on = f(s.program.main); pv = f(s.preview.main); }
     else { on = isT(s.program.main, MAIN[sec].t); pv = isT(s.preview.main, MAIN[sec].t); }
     st.className = 'st' + (on ? ' on' : pv ? ' pv' : '');
     st.textContent = on ? (sec === 'music' ? 'Playing' : 'On the hall screen') : pv ? (sec === 'music' ? 'Ready' : 'In Preview') : '';
@@ -1145,7 +1260,7 @@
   APP.onState(s => { $('#lyAutoBox').style.display = s.settings.lyrics === 'ld' ? 'none' : ''; });
 
   // ---------- program rundown: cues made from Preview; Next = the next cue to Preview, Go = Take
-  const rdIcon = c => { const m = c.main; if (!m && c.music) return 'music-note-list'; if (!m && c.bg && c.bg.kind === 'video') return 'film'; return m ? ({ lyrics: 'music-note-beamed', bible: 'book', slide: 'easel2', announce: 'megaphone', screen: 'window-fullscreen' })[m.type] || 'collection-play'
+  const rdIcon = c => { const m = c.main; if (!m && c.music) return 'music-note-list'; if (!m && c.bg && c.bg.kind === 'video') return 'film'; return m ? ({ lyrics: 'music-note-beamed', bible: 'book', slide: 'easel2', announce: 'megaphone', screen: 'window-fullscreen', cam: 'camera-video' })[m.type] || 'collection-play'
     : (c.ov || []).some(Boolean) ? ({ lt: 'person-badge', ticker: 'newspaper', bug: 'stars', spin: 'stars' })[(c.ov || []).find(Boolean).kind] : c.bg ? 'image' : 'dot'; };
   const rdDesc = c => [c.main ? what(c.main) : '', ...(c.ov || []).map((o, i) => o ? (c.lt && !c.at ? (LTKN[c.lt.kind] || 'Lower third') + ' (its overlay)' : 'Overlay ' + (i + 1) + ': ' + OVNAME[o.kind]) : '').filter(Boolean), c.music ? 'Music: ' + c.music.name : '', c.bg ? 'Background: ' + (c.bg.name || c.bg.kind) : ''].filter(Boolean).join(' · ');
   let rdAt = store.get('rdAt', -1), rdLive = store.get('rdLive', -1);
@@ -1196,6 +1311,7 @@
       ['Announcements', (s.annList || []).map(f => [anLabel(f), () => ({ label: anLabel(f), cue: { main: anMain(f) } })])],
       ['Graphics', SCREENS.map(([n, t]) => [t, async () => { await scLoad(n); return { label: scName(n), cue: { main: scMain(n) } }; }])],
       ['Videos', vItems().map(v => [v.name, () => ({ label: v.name, cue: { bg: vBg(v) } })])],
+      ['Cameras', [...picCams().map(c => [c.name + ' (full screen)', () => ({ label: c.name, cue: { main: camMainOf('full', [c.id]) } })]), ...(picCams().length ? LAYS.filter(l => l[0] !== 'full').map(l => ['Layout: ' + l[1], () => { const m = camMainOf(l[0], camSlots()); return { label: camDesc(m), cue: { main: m } }; }]) : [])]],
       ['Music', mItems().map(m => [m.name, () => ({ label: m.name, cue: { music: m } })])],
     ];
     return g.filter(x => x[1].length);
@@ -1720,6 +1836,7 @@
     if (au.dataset.src !== m.src) { au.dataset.src = m.src; au.src = m.src; }
     au.loop = !!m.loop;
     if (!mFading) au.volume = Math.max(0, Math.min(1, m.vol == null ? 0.8 : m.vol));
+    au.muted = !!((s.settings.mute || {}).all || (s.settings.mute || {}).music);
     let t = at(m); if (m.loop && au.duration) t %= au.duration;
     if (au.readyState && Math.abs(au.currentTime - t) > 0.8) try { au.currentTime = t; } catch (e) {}
     if (m.paused) au.pause(); else if (au.paused && !au.ended) au.play().catch(() => {});
@@ -1909,23 +2026,898 @@
     if (s.settings.lyrics !== 'ld' && s.live) return lineStep(n);
   };
 
-  // ---------- keys
+  // ---------- Cameras: every camera live (multiview), layouts for the hall screen, and PTZ.
+  // settings.cams (shared, so every screen finds the same camera): { id, name, dev, label, ptz: { brand, via, ip, port, addr, base } }.
+  // A camera on the hall screen is a main item: { type: 'cam', layout, cams: [ids], pos, size, with: the content shown beside it }
+  const LAYS = [['full', 'Full screen', 'fullscreen', 1], ['pip', 'Picture in picture', 'pip', 1], ['side', 'Camera + slides / words', 'layout-split', 1],
+    ['two', 'Two cameras', 'columns', 2], ['quad', 'Multiview (4 cameras)', 'grid', 4]];
+  const cams = () => APP.state.settings.cams || [];
+  const hasPic = c => !!(c.dev || c.label);   // a PTZ camera can be control only (its picture goes to the mixer)
+  const picCams = () => cams().filter(hasPic);
+  let CL = Object.assign({ lay: 'full', slots: [], with: 'program', pos: 'br', size: 30 }, store.get('camLay', {}));
+  let camSel = store.get('camSel', '');
+  const camSave = () => store.set('camLay', CL);
+  const camName = id => (cams().find(c => c.id === id) || {}).name || 'Camera';
+  const camById = id => cams().find(c => c.id === id);
+  // the cameras the layout uses: slot 1 is the camera picked in the multiview
+  function camSlots() {
+    const C = picCams(), n = (LAYS.find(l => l[0] === CL.lay) || LAYS[0])[3];
+    if (camById(camSel)) CL.slots[0] = camSel;
+    const out = [];
+    for (let i = 0; i < n; i++) { let id = CL.slots[i]; if (!camById(id) || out.includes(id) && !CL.slots.includes(id)) id = (C.find(c => !out.includes(c.id)) || {}).id; if (id) out.push(id); }
+    return out;
+  }
+  // what goes with the camera in Picture in picture / Camera + slides: what is on the hall screen now, or in Preview
+  function camWith() {
+    const s = APP.state; let m = CL.with === 'preview' ? s.preview.main : CL.with === 'program' ? s.program.main : null;
+    if (m && m.type === 'cam') m = m.with || null;
+    return clone(m);
+  }
+  const camMainOf = (lay, ids) => ({ type: 'cam', layout: lay, cams: ids, pos: CL.pos, size: CL.size, with: lay === 'pip' || lay === 'side' ? camWith() : null });
+  function camPv() {
+    if (!cams().length) { tab('cams'); toast('Add a camera first', 'info'); return null; }
+    return toPreview(camMainOf(CL.lay, camSlots()));
+  }
+  // the picked camera full screen in Preview (Cameras page, V)
+  function camPick() {
+    const C = picCams(); if (!C.length) { tab('cams'); toast('Add a camera first', 'info'); return null; }
+    return toPreview(camMainOf('full', [(camById(camSel) || C[0]).id]));
+  }
+  const camFull = (id, out) => APP.change(s => { const m = camMainOf('full', [id]); if (out) { s.program.main = m; s.program.words = true; } else s.preview.main = m; });
+
+  // --- the multiview: every camera live; click = pick it (layouts, PTZ), double-click = out full screen
+  let camKey = '';
+  function drawCamMulti(s) {
+    const box = $('#camMulti'), C = (s.settings.cams || []).filter(hasPic), plan = APP.mvPlan(C, s);
+    const k = plan.g + '|' + plan.list.map(c => c ? c.id + c.dev + c.name : '-').join('|');
+    if ($('#mvGridSel') && document.activeElement !== $('#mvGridSel')) $('#mvGridSel').value = plan.g;
+    if (k !== camKey) {
+      camKey = k;
+      box.classList.toggle('fixed', plan.g !== 'auto');
+      box.style.gridTemplateColumns = plan.g === 'auto' ? '' : `repeat(${plan.cols}, 1fr)`;
+      box.innerHTML = C.length ? plan.list.map((c, i) => !c ? '<div class="camtile empty"></div>' : `<div class="camtile${plan.big && i === 0 ? ' big' : ''}" data-id="${c.id}" title="Click: pick this camera. Double-click: out full screen.">
+          <video muted autoplay playsinline></video><span class="camtal"></span>
+          <div class="camcap"><b>${C.indexOf(c) + 1}</b> ${esc(c.name)}${c.ptz && c.ptz.ip ? ' <i class="bi bi-joystick" title="PTZ"></i>' : ''}</div>
+          <div class="cambtn"><button class="btn btn-sm btn-outline-light" data-a="pv" title="Full screen in Preview"><i class="bi bi-eye"></i></button><button class="btn btn-sm btn-danger" data-a="out" title="Full screen out now"><i class="bi bi-play-fill"></i></button></div>
+        </div>`).join('')
+        : '<div class="camnone"><i class="bi bi-camera-video-off"></i><b>No cameras yet</b><span>Press <b>Add a camera</b>: a USB camera, an HDMI / SDI capture card, or a virtual camera (NDI, OBS Virtual Camera).</span></div>';
+      $$('#camMulti .camtile[data-id]').forEach(t => {
+        const c = camById(t.dataset.id), v = t.querySelector('video');
+        APP.camStream(c).then(st => { v.srcObject = st; v.play().catch(() => {}); }).catch(() => t.classList.add('off'));
+      });
+    }
+    const P = s.program.main, V = s.preview.main;
+    $$('#camMulti .camtile[data-id]').forEach(t => {
+      const id = t.dataset.id, on = !!(P && P.type === 'cam' && P.cams.includes(id)), pv = !!(V && V.type === 'cam' && V.cams.includes(id));
+      t.classList.toggle('on', on); t.classList.toggle('pv', !on && pv); t.classList.toggle('sel', id === camSel);
+      t.querySelector('.camtal').textContent = on ? 'LIVE' : pv ? 'PREVIEW' : '';
+    });
+  }
+  // a camera that was not there (unplugged, still starting) is tried again every few seconds
+  setInterval(() => $$('#camMulti .camtile.off').forEach(t => { const c = camById(t.dataset.id), v = t.querySelector('video'); APP.camStream(c).then(st => { t.classList.remove('off'); v.srcObject = st; v.play().catch(() => {}); }).catch(() => {}); }), 4000);
+  $('#camMulti').onclick = e => {
+    const t = e.target.closest('.camtile'); if (!t) return;
+    const a = e.target.closest('[data-a]');
+    if (a) return camFull(t.dataset.id, a.dataset.a === 'out');
+    camSel = t.dataset.id; store.set('camSel', camSel); camSlots(); camSave(); drawCams(APP.state);
+  };
+  $('#camMulti').ondblclick = e => { const t = e.target.closest('.camtile'); if (t && !e.target.closest('[data-a]')) camFull(t.dataset.id, true); };
+
+  // --- layouts
+  $('#camLays').innerHTML = LAYS.map(([k, t, ic]) => `<button class="btn btn-sm btn-outline-secondary" data-l="${k}"><i class="bi bi-${ic}"></i> ${t}</button>`).join('');
+  $('#camLays').onclick = e => { const b = e.target.closest('[data-l]'); if (!b) return; CL.lay = b.dataset.l; camSave(); drawCams(APP.state); camPv(); };
+  $('#camWith').onchange = () => { CL.with = $('#camWith').value; camSave(); camPv(); };
+  $('#camPos').onchange = () => { CL.pos = $('#camPos').value; camSave(); camPv(); };
+  $('#camSize').onchange = () => { CL.size = +$('#camSize').value; camSave(); camPv(); };
+  $('#camSlots').onchange = e => { const sel = e.target.closest('select'); if (!sel) return; const i = +sel.dataset.i; CL.slots[i] = sel.value; if (i === 0) { camSel = sel.value; store.set('camSel', camSel); } camSave(); drawCams(APP.state); camPv(); };
+  function drawCams(s) {
+    drawCamMulti(s);
+    $$('#camLays [data-l]').forEach(b => { b.classList.toggle('btn-primary', b.dataset.l === CL.lay); b.classList.toggle('btn-outline-secondary', b.dataset.l !== CL.lay); });
+    const C = (s.settings.cams || []).filter(hasPic), ids = camSlots();
+    $('#camSlots').innerHTML = ids.map((id, i) => `<label class="input-group input-group-sm w-auto"><span class="input-group-text">${ids.length > 1 ? 'Camera ' + (i + 1) : 'Camera'}</span><select class="form-select form-select-sm" data-i="${i}">${C.map(c => `<option value="${c.id}" ${c.id === id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>`).join('');
+    $('#camWithBox').style.display = CL.lay === 'pip' || CL.lay === 'side' ? 'flex' : 'none';
+    $('#camPipBox').style.display = CL.lay === 'pip' ? 'flex' : 'none';
+    $('#camWith').value = CL.with; $('#camPos').value = CL.pos; $('#camSize').value = CL.size;
+    drawCamList(s); drawPtz();
+  }
+
+  // --- the cameras: add, change, remove
+  async function camDevices() {
+    if (!navigator.mediaDevices) return [];
+    try { const st = await navigator.mediaDevices.getUserMedia({ video: true }); st.getTracks().forEach(t => t.stop()); } catch (e) {}
+    return (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter(d => d.kind === 'videoinput');
+  }
+  const PTZB = { '': 'Not a PTZ camera', fomako: 'FoMaKo', ptzoptics: 'PTZOptics', sony: 'Sony', other: 'Other brand' };
+  const PTZV = { 'visca-raw': ['VISCA UDP (most cameras)', 1259], 'visca-tcp': ['VISCA TCP', 5678], 'visca-udp': ['VISCA over IP (Sony)', 52381], http: ['HTTP-CGI (PTZOptics-style)', 80] };
+  const PTZBV = { fomako: 'visca-raw', ptzoptics: 'visca-raw', sony: 'visca-udp', other: 'visca-raw' };
+  async function camEdit(c) {
+    const devs = await camDevices(), p = (c && c.ptz) || {};
+    const opt = (o, v) => Object.entries(o).map(([k, t]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${Array.isArray(t) ? t[0] : t}</option>`).join('');
+    const r = await Swal.fire({
+      title: c ? 'Camera: ' + esc(c.name) : 'Add a camera', showCancelButton: true, confirmButtonText: c ? 'Save' : 'Add', reverseButtons: true, width: 560,
+      html: `<div class="text-start camform">
+        <label>Name <input id="ceName" class="form-control form-control-sm" value="${esc(c ? c.name : 'Cam ' + (cams().length + 1))}"></label>
+        <label>Camera on this computer <select id="ceDev" class="form-select form-select-sm">${devs.length ? devs.map((d, i) => `<option value="${esc(d.deviceId)}" data-l="${esc(d.label)}" ${c && (d.deviceId === c.dev || d.label === c.label) ? 'selected' : ''}>${esc(d.label || 'Camera ' + (i + 1))}</option>`).join('') : ''}<option value="" ${c && !c.dev ? 'selected' : ''}>No picture here (PTZ control only)</option></select></label>
+        ${devs.length ? '' : '<p class="hint">Plug in a USB camera or an HDMI / SDI capture card (or start a virtual camera: NDI Webcam, OBS Virtual Camera), then open this again.</p>'}
+        <label>PTZ <select id="ceBrand" class="form-select form-select-sm">${opt(PTZB, p.brand || '')}</select></label>
+        <div id="cePtz" class="row g-2">
+          <label class="col-7">Controlled by <select id="ceVia" class="form-select form-select-sm">${opt(PTZV, p.via || 'visca-raw')}</select></label>
+          <label class="col-5">VISCA address <input id="ceAddr" type="number" min="1" max="7" class="form-control form-control-sm" value="${p.addr || 1}"></label>
+          <label class="col-7">IP address <input id="ceIp" class="form-control form-control-sm" placeholder="192.168.1.50" value="${esc(p.ip || '')}"></label>
+          <label class="col-5">Port <input id="cePort" type="number" class="form-control form-control-sm" placeholder="${PTZV[p.via || 'visca-raw'][1]}" value="${p.port || ''}"></label>
+          <label class="col-7">Preset 1 is the camera's <select id="ceBase" class="form-select form-select-sm"><option value="1" ${p.base !== 0 ? 'selected' : ''}>memory 1 (FoMaKo, PTZOptics, most joysticks)</option><option value="0" ${p.base === 0 ? 'selected' : ''}>memory 0 (Sony)</option></select></label>
+          <label class="col-5">Cam number on your controller <input id="ceCtl" type="number" min="1" max="99" class="form-control form-control-sm" value="${p.ctl || (cams().filter(x => x.ptz && x.id !== (c && c.id)).length + 1)}"></label>
+          <p class="hint col-12 m-0">Use the same way in as your camera controller (a FoMaKo joystick: VISCA UDP, 1259). The app and the controller can both drive the camera: a preset saved on one is called by the same number on the other, and Cam 1, Cam 2… here are the controller's camera keys.</p>
+        </div></div>`,
+      didOpen: () => {
+        const sync = () => { $('#cePtz').style.display = $('#ceBrand').value ? '' : 'none'; $('#cePort').placeholder = PTZV[$('#ceVia').value][1]; };
+        $('#ceBrand').onchange = () => { const b = $('#ceBrand').value; if (PTZBV[b]) $('#ceVia').value = PTZBV[b]; if (b) $('#ceBase').value = b === 'sony' ? '0' : '1'; sync(); };
+        $('#ceVia').onchange = sync; sync();
+      },
+      preConfirm: () => {
+        const o = $('#ceDev').selectedOptions[0], brand = $('#ceBrand').value, ip = $('#ceIp').value.trim();
+        if (brand && ip && !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) { Swal.showValidationMessage('Type the camera\'s IP address, like 192.168.1.50'); return false; }
+        return { name: $('#ceName').value.trim() || 'Camera', dev: o ? o.value : '', label: o ? o.dataset.l || '' : '',
+          ptz: brand ? { brand, via: $('#ceVia').value, ip, port: +$('#cePort').value || 0, addr: +$('#ceAddr').value || 1, base: +$('#ceBase').value, ctl: +$('#ceCtl').value || 1, names: (p && p.names) || {} } : null };
+      },
+    });
+    if (!r.isConfirmed) return;
+    const id = c ? c.id : 'c' + Date.now().toString(36);
+    await APP.change(s => { s.settings.cams = s.settings.cams || []; const i = s.settings.cams.findIndex(x => x.id === id); const v = Object.assign({ id }, r.value); if (i >= 0) s.settings.cams[i] = v; else s.settings.cams.push(v); });
+    if (!c) { camSel = id; store.set('camSel', id); }
+    drawCams(APP.state);
+  }
+  function drawCamList(s) {
+    const C = s.settings.cams || [];
+    $('#camList').innerHTML = C.map((c, i) => `<div class="camrow${c.id === camSel ? ' sel' : ''}" data-id="${c.id}"><b>${i + 1}</b><i class="bi bi-camera-video"></i><div class="flex-grow-1"><div>${esc(c.name)}</div><small class="text-body-secondary">${esc(c.label || 'the computer\'s camera')}${c.ptz ? ' · PTZ ' + esc(PTZB[c.ptz.brand] || '') + (c.ptz.ip ? ' ' + esc(c.ptz.ip) : ' (no IP yet)') : ''}</small></div>
+      <button class="btn btn-sm btn-outline-secondary" data-a="up" title="Move up" ${i ? '' : 'disabled'}><i class="bi bi-arrow-up"></i></button>
+      <button class="btn btn-sm btn-outline-secondary" data-a="edit" title="Settings"><i class="bi bi-gear"></i></button>
+      <button class="btn btn-sm btn-outline-danger" data-a="del" title="Remove"><i class="bi bi-trash"></i></button></div>`).join('');
+  }
+  $('#camAdd').onclick = () => camEdit(null);
+  $('#camList').onclick = async e => {
+    const row = e.target.closest('.camrow'), b = e.target.closest('[data-a]');
+    if (row && !b) { camSel = row.dataset.id; store.set('camSel', camSel); return drawCams(APP.state); }
+    if (!b) return;
+    const id = b.closest('.camrow').dataset.id, c = camById(id);
+    if (b.dataset.a === 'edit') return camEdit(c);
+    if (b.dataset.a === 'up') return APP.change(s => { const L = s.settings.cams, i = L.findIndex(x => x.id === id); if (i > 0) L.splice(i - 1, 0, L.splice(i, 1)[0]); });
+    if (b.dataset.a === 'del' && await ask('Remove ' + c.name + '?', 'It comes off the hall screen if it is up.', 'Remove'))
+      APP.change(s => { s.settings.cams = s.settings.cams.filter(x => x.id !== id); ['program', 'preview'].forEach(k => { const m = s[k].main; if (m && m.type === 'cam' && m.cams.includes(id)) s[k].main = null; }); });
+  };
+
+  // --- PTZ: the picked camera; hold an arrow / zoom, recall or save presets 1-8 (sent by the app to the camera, ptz.rs)
+  const hx = n => ('0' + Math.max(0, Math.min(255, n)).toString(16)).slice(-2);
+  const DIRS = { ul: ['01', '01', 'leftup'], u: ['03', '01', 'up'], ur: ['02', '01', 'rightup'], l: ['01', '03', 'left'], r: ['02', '03', 'right'], dl: ['01', '02', 'leftdown'], d: ['03', '02', 'down'], dr: ['02', '02', 'rightdown'] };
+  let ptzSpeed = store.get('ptzSpeed', 5), ptzSaving = false, ptzErr = 0;
+  async function ptzSend(c, body) {
+    const p = c.ptz, r = await APP.post('/__ptz', Object.assign({ proto: p.via, ip: p.ip, port: p.port || PTZV[p.via][1] }, body));
+    if (r && r.error && Date.now() - ptzErr > 4000) { ptzErr = Date.now(); toast(c.name + ': ' + r.error, 'warning'); }
+  }
+  const visca = (c, h) => ptzSend(c, { hex: hx(0x80 + Math.min(7, Math.max(1, c.ptz.addr || 1))) + h });
+  const cgi = (c, q) => ptzSend(c, { path: '/cgi-bin/ptzctrl.cgi?ptzcmd&' + q });
+  const panSp = s => Math.round(1 + (s - 1) * 23 / 9), tiltSp = s => Math.round(1 + (s - 1) * 19 / 9), zoomSp = s => Math.round((s - 1) * 7 / 9);
+  const PTZ = {
+    move: (c, d) => c.ptz.via === 'http' ? cgi(c, DIRS[d][2] + '&' + panSp(ptzSpeed) + '&' + tiltSp(ptzSpeed)) : visca(c, '010601' + hx(panSp(ptzSpeed)) + hx(tiltSp(ptzSpeed)) + DIRS[d][0] + DIRS[d][1] + 'ff'),
+    stop: c => c.ptz.via === 'http' ? cgi(c, 'ptzstop&0&0') : visca(c, '01060101010303ff'),
+    home: c => c.ptz.via === 'http' ? cgi(c, 'home') : visca(c, '010604ff'),
+    zoom: (c, z) => c.ptz.via === 'http' ? cgi(c, z === 'stop' ? 'zoomstop&0' : (z === 'in' ? 'zoomin&' : 'zoomout&') + zoomSp(ptzSpeed)) : visca(c, '010407' + (z === 'stop' ? '00' : hx((z === 'in' ? 0x20 : 0x30) + zoomSp(ptzSpeed))) + 'ff'),
+    focus: c => c.ptz.via === 'http' ? cgi(c, 'focusstop&0') : visca(c, '01043802ff'),
+    preset: (c, n, set) => { const m = n - 1 + (c.ptz.base === 0 ? 0 : 1); return c.ptz.via === 'http' ? cgi(c, (set ? 'posset&' : 'poscall&') + m) : visca(c, '01043f' + (set ? '01' : '02') + hx(m) + 'ff'); },
+  };
+  const isPtz = c => !!(c && c.ptz && c.ptz.ip);
+  // the PTZ cameras in the controller's order: Cam 1, Cam 2... (the number set in the camera's settings)
+  const ptzList = () => cams().filter(isPtz).sort((a, b) => (a.ptz.ctl || 99) - (b.ptz.ctl || 99));
+  const ptzCam = () => { const c = camById(camSel); return isPtz(c) ? c : ptzList()[0] || null; };
+  const ptzPick = id => { camSel = id; store.set('camSel', camSel); drawCams(APP.state); };
+  $('#ptzCams').onclick = e => { const b = e.target.closest('[data-id]'); if (b) ptzPick(b.dataset.id); };
+  // a preset, like pressing it on the controller; Save first keeps the position there (and a name for it, here only)
+  async function ptzPreset(n) {
+    const c = ptzCam(); if (!c || !(n >= 0 && n <= 254)) return;
+    if (!ptzSaving) { PTZ.preset(c, n, false); ptzLast = n; return drawPtzPre(); }
+    ptzSaving = false; $('#ptzSave').classList.remove('active');
+    await PTZ.preset(c, n, true);
+    const old = (c.ptz.names || {})[n] || '';
+    const name = await askText('Saved on preset ' + n + '. Its name (if you like)', old);
+    if (name != null) await APP.change(s => { const x = s.settings.cams.find(y => y.id === c.id); x.ptz.names = x.ptz.names || {}; if (name.trim()) x.ptz.names[n] = name.trim(); else delete x.ptz.names[n]; });
+    toast('Saved on ' + n, 'success'); drawPtzPre();
+  }
+  let ptzLiveId = '', ptzLast = 0;
+  function drawPtzPre() {
+    const c = ptzCam(), el = $('#ptzPre'); if (!c || !el) return;
+    const N = c.ptz.names || {};
+    el.innerHTML = Array.from({ length: 16 }, (_, i) => i + 1).map(n => `<button class="btn btn-sm ${n === ptzLast ? 'btn-primary' : 'btn-outline-secondary'}" data-p="${n}" title="${N[n] ? esc(N[n]) + ' · ' : ''}Preset ${n}"><b>${n}</b>${N[n] ? '<small>' + esc(N[n]) + '</small>' : ''}</button>`).join('');
+  }
+  function drawPtz() {
+    const c = ptzCam(), box = $('#ptzBox'), P = ptzList();
+    $('#ptzCams').innerHTML = P.map(x => `<button class="btn ${c && x.id === c.id ? 'btn-primary' : 'btn-outline-secondary'}" data-id="${x.id}"><b>Cam ${x.ptz.ctl || ''}</b> <small>${esc(x.name)}</small></button>`).join('');
+    const lv = $('.ptzlive video');
+    if ((c ? c.id : '') !== ptzLiveId) { ptzLiveId = c ? c.id : ''; lv.srcObject = null; if (c && c.dev) APP.camStream(c).then(st => { if (ptzLiveId === c.id) { lv.srcObject = st; lv.play().catch(() => {}); } }).catch(() => {}); }
+    $('.ptzlive').style.display = c && c.dev ? '' : 'none';
+    $('#ptzName').textContent = c ? c.name : '';
+    if (!c) { box.innerHTML = '<p class="hint">No PTZ camera yet. On the Cameras page, open a camera\'s <i class="bi bi-gear"></i> and give its PTZ brand and IP address.</p>'; box.dataset.id = ''; return; }
+    if (box.dataset.id === c.id) return drawPtzPre();
+    box.dataset.id = c.id; ptzLast = 0;
+    const pad = [['ul', 'arrow-up-left'], ['u', 'arrow-up'], ['ur', 'arrow-up-right'], ['l', 'arrow-left'], ['h', 'house'], ['r', 'arrow-right'], ['dl', 'arrow-down-left'], ['d', 'arrow-down'], ['dr', 'arrow-down-right']];
+    box.innerHTML = `<div class="ptzwrap"><div class="ptzpad">${pad.map(([d, ic]) => `<button class="btn btn-outline-secondary" data-d="${d}" title="${d === 'h' ? 'Home (H)' : 'Hold to move (arrow keys)'}"><i class="bi bi-${ic}"></i></button>`).join('')}</div>
+      <div class="ptzside"><div class="btn-group-vertical"><button class="btn btn-outline-secondary" data-z="in" title="Hold to zoom in (+)"><i class="bi bi-zoom-in"></i></button><button class="btn btn-outline-secondary" data-z="out" title="Hold to zoom out (-)"><i class="bi bi-zoom-out"></i></button></div>
+      <button class="btn btn-sm btn-outline-secondary mt-2" id="ptzFocus" title="Auto focus"><i class="bi bi-bullseye"></i> AF</button></div></div>
+      <label class="d-flex align-items-center gap-2 mt-2 small">Speed <input id="ptzSpeed" type="range" min="1" max="10" class="form-range" value="${ptzSpeed}"></label>
+      <div class="d-flex align-items-center gap-2 mt-2"><b class="small">Presets</b>
+        <button class="btn btn-sm btn-outline-warning" id="ptzSave" title="Save the camera's position: press this, then a preset">Save</button>
+        <span class="input-group input-group-sm w-auto ms-auto"><input id="ptzNum" type="number" min="0" max="254" class="form-control" placeholder="any number" style="width:110px"><button class="btn btn-outline-secondary" id="ptzGo">Go</button></span></div>
+      <div class="ptzpre mt-2" id="ptzPre"></div>`;
+    drawPtzPre();
+    const hold = (el, go, stop) => { el.onpointerdown = e => { el.setPointerCapture(e.pointerId); go(); }; el.onpointerup = el.onpointercancel = () => stop(); };
+    box.querySelectorAll('[data-d]').forEach(b => b.dataset.d === 'h' ? b.onclick = () => PTZ.home(ptzCam()) : hold(b, () => PTZ.move(ptzCam(), b.dataset.d), () => PTZ.stop(ptzCam())));
+    box.querySelectorAll('[data-z]').forEach(b => hold(b, () => PTZ.zoom(ptzCam(), b.dataset.z), () => PTZ.zoom(ptzCam(), 'stop')));
+    $('#ptzFocus').onclick = () => PTZ.focus(ptzCam());
+    $('#ptzSpeed').oninput = () => { ptzSpeed = +$('#ptzSpeed').value; store.set('ptzSpeed', ptzSpeed); };
+    $('#ptzSave').onclick = () => { ptzSaving = !ptzSaving; $('#ptzSave').classList.toggle('active', ptzSaving); if (ptzSaving) toast('Now press the preset to save this position on', 'info'); };
+    $('#ptzPre').onclick = e => { const b = e.target.closest('[data-p]'); if (b) ptzPreset(+b.dataset.p); };
+    $('#ptzGo').onclick = () => { const n = +$('#ptzNum').value; if ($('#ptzNum').value !== '' && n >= 0 && n <= 254) ptzPreset(n); };
+    $('#ptzNum').onkeydown = e => { if (e.key === 'Enter') { e.stopPropagation(); $('#ptzGo').click(); } };
+  }
+  // keys while the PTZ page is open, like the controller: arrows move (hold), + / - zoom (hold), H home, 1-9 preset,
+  // S save, [ and ] the previous / next camera, Shift + 1-9 Cam 1-9
+  const ptzHeld = {};
+  const ptzKeyOn = e => $('#t-ptz').classList.contains('on') && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) && !document.querySelector('.swal2-container');
+  const PTZK = { ArrowUp: 'u', ArrowDown: 'd', ArrowLeft: 'l', ArrowRight: 'r' };
   addEventListener('keydown', e => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const t = e.target;
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) { if (e.key === 'Escape') t.blur(); return; }
-    if (document.querySelector('.swal2-container')) return;   // a question is open
-    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    const act = {
-      Enter: take, ' ': words, Escape: clearMain, l: lyrics, b: bible, p: pres,
-      ArrowRight: () => move(1), ArrowDown: () => move(1), PageDown: () => move(1), ArrowLeft: () => move(-1), ArrowUp: () => move(-1), PageUp: () => move(-1),
-      Home: () => { const m = [APP.state.program.main, APP.state.preview.main].find(x => x && x.type === 'slide'); if (m) return step(-9999); },
-      End: () => { const m = [APP.state.program.main, APP.state.preview.main].find(x => x && x.type === 'slide'); if (m) return step(9999); },
-      a: async () => { if (last === 'bible') { if (APP.state.settings.bible === 'bs') await bibleFollow(); } else await lyrics(); take(); },
-      0: () => setBg({ kind: 'black' }), t: ticker, n: upNext, o: () => fx('logo'), c: () => B.campReveal && fx('camp'), r: () => ovPreview('spin'), F1: () => ovToggle(0), F2: () => ovToggle(1), F3: () => ovToggle(2), F4: () => ovToggle(3), F5: () => ovToggle(4), F6: () => ovToggle(5), F7: () => ovToggle(6), F8: () => ovToggle(7),
-      s: () => APP.change(s => { s.settings.stinger = !s.settings.stinger; }),
-      f: () => setOut({ full: !$('#full').checked, show: true }),
-    }[k] || (/^[1-9]$/.test(k) && bgs[+k - 1] ? () => bgPreview(bgs[+k - 1].b) : null);
-    if (act) { e.preventDefault(); act(); }
+    if (!ptzKeyOn(e)) return;
+    const c = ptzCam(); if (!c) return;
+    const k = e.key, dg = /^Digit([0-9])$/.exec(e.code) || /^Numpad([0-9])$/.exec(e.code);
+    let done = true;
+    if (PTZK[k]) { if (!e.repeat) { ptzHeld[k] = 1; PTZ.move(c, PTZK[k]); } }
+    else if (k === '+' || k === '=' || k === '-' || k === '_') { if (!e.repeat) { ptzHeld[k] = 1; PTZ.zoom(c, k === '-' || k === '_' ? 'out' : 'in'); } }
+    else if (k === 'h' || k === 'H') PTZ.home(c);
+    else if (k === 's' || k === 'S') $('#ptzSave').click();
+    else if (k === '[' || k === ']') { const L = ptzList(), i = L.findIndex(x => x.id === c.id); if (L.length) ptzPick(L[(i + (k === ']' ? 1 : -1) + L.length) % L.length].id); }
+    else if (dg && e.shiftKey) { const x = ptzList().find(y => y.ptz.ctl === +dg[1]); if (x) ptzPick(x.id); }
+    else if (dg && +dg[1] > 0) ptzPreset(+dg[1]);
+    else done = false;
+    if (done) { e.preventDefault(); e.stopImmediatePropagation(); }
   });
+  addEventListener('keyup', e => {
+    if (!ptzHeld[e.key]) return; delete ptzHeld[e.key];
+    const c = ptzCam(); if (!c) return;
+    if (PTZK[e.key]) PTZ.stop(c); else PTZ.zoom(c, 'stop');
+  });
+  const camTabOn = () => ['cams', 'mview', 'ptz', 'layouts'].some(t => $('#t-' + t).classList.contains('on'));
+  APP.onState(s => { if (camTabOn()) drawCams(s); });
+  ['cams', 'mview', 'ptz'].forEach(t => $(`#tabs button[data-tab="${t}"]`).addEventListener('click', () => { camFold(false); drawCams(APP.state); }));
+  $('#tabs button[data-tab="layouts"]').addEventListener('click', () => drawCams(APP.state));
+  // the Cameras menu folds away its Multiview and PTZ
+  const camFold = f => { if (f == null) f = !$('#camGrp').classList.contains('folded'); $('#camGrp').classList.toggle('folded', f); store.set('camFold', f); };
+  $('#camGrp .fold').onclick = e => { e.stopPropagation(); camFold(); };
+  camFold(store.get('camFold', false) && !['mview', 'ptz'].some(t => $('#t-' + t).classList.contains('on')));
+  if (camTabOn()) drawCams(APP.state);
+  // Multiview in its own window, to drag onto another monitor (the app makes it; in a browser, a pop-up)
+  $('#mvGridSel').innerHTML = APP.MVGRIDS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+  $('#mvGridSel').onchange = () => APP.change(s => { s.settings.mv = Object.assign({}, s.settings.mv, { grid: $('#mvGridSel').value }); });
+  $('#mvPop').onclick = async () => { const r = await APP.post('/__multiview'); if (!r || !r.ok) window.open('multiview.html', 'ihmultiview', 'width=1280,height=720'); };
+
+  // ---------- Audio: the sound coming into this computer (the mixer's feed, a USB audio interface, a microphone, a
+  // capture card's sound): a live meter for each, and a warning everywhere when one that is watched goes quiet.
+  // settings.audio = { inputs: [{ id, name, dev, label, watch }], quietDb, quietSec, out }. Measured here only (the
+  // Control window); nothing is played out unless Listen is on.
+  const AUD = () => Object.assign({ inputs: [], quietDb: -50, quietSec: 10, out: '' }, APP.state.settings.audio || {});
+  const audSet = fn => APP.change(s => { s.settings.audio = Object.assign({ inputs: [], quietDb: -50, quietSec: 10, out: '' }, s.settings.audio || {}); fn(s.settings.audio); });
+  const audS = {};          // id -> { key, stream, an, buf, db, peak, quiet (since), alert, err, el (listen) }
+  let audCtx = null;
+  const audCtxOn = () => { audCtx = audCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audCtx.state === 'suspended') audCtx.resume().catch(() => {}); return audCtx; };
+  // the meters need sound to be allowed: the app allows it from the start; in a browser, after the first click
+  addEventListener('pointerdown', () => { if (audCtx && audCtx.state === 'suspended') audCtx.resume().catch(() => {}); }, true);
+  async function audOpen(inp) {
+    const key = inp.dev + '|' + inp.label + '|' + (inp.ch || 0);
+    if (audS[inp.id] && audS[inp.id].key === key) return;
+    audClose(inp.id);
+    const o = audS[inp.id] = { key, db: -100, peak: -100, quiet: Date.now(), alert: false };
+    try {
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      const d = devs.find(x => x.kind === 'audioinput' && x.deviceId === inp.dev) || devs.find(x => x.kind === 'audioinput' && x.label && x.label === inp.label);
+      const a = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };   // the real level, not "cleaned up"
+      if (d) a.deviceId = { exact: d.deviceId }; else if (inp.dev) a.deviceId = inp.dev;
+      if (inp.ch) a.channelCount = { ideal: Math.max(2, inp.ch, 32) };     // a multi-channel interface: all its channels
+      const st = await navigator.mediaDevices.getUserMedia({ audio: a, video: false });
+      if (audS[inp.id] !== o) { st.getTracks().forEach(t => t.stop()); return; }
+      const ctx = audCtxOn();
+      o.stream = st; o.src = ctx.createMediaStreamSource(st); o.an = ctx.createAnalyser(); o.an.fftSize = 2048; o.buf = new Float32Array(o.an.fftSize);
+      // one channel of it, or all of them mixed
+      const n = (st.getAudioTracks()[0].getSettings() || {}).channelCount || o.src.channelCount || 2;
+      if (inp.ch && inp.ch <= n) { o.split = ctx.createChannelSplitter(n); o.src.connect(o.split); o.split.connect(o.an, inp.ch - 1); }
+      else { o.src.connect(o.an); if (inp.ch) o.noCh = n; }
+      st.getAudioTracks().forEach(t => t.onended = () => { o.err = true; });
+    } catch (e) { o.err = true; o.why = e && e.name; }
+  }
+  function audClose(id) {
+    const o = audS[id]; if (!o) return;
+    try { if (o.el) { o.el.pause(); o.el.srcObject = null; } if (o.src) o.src.disconnect(); if (o.split) o.split.disconnect(); if (o.stream) o.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    delete audS[id];
+  }
+  function audSync(s) {
+    const L = ((s.settings.audio || {}).inputs) || [];
+    L.forEach(audOpen);
+    Object.keys(audS).forEach(id => { if (!L.find(x => x.id === id)) audClose(id); });
+  }
+  APP.onState(audSync);
+  // a device that was unplugged and came back: open it again
+  setInterval(() => AUD().inputs.forEach(i => { const o = audS[i.id]; if (o && o.err) { audClose(i.id); audOpen(i); } }), 5000);
+
+  // measure ten times a second: the level (dB), a peak that falls back slowly, how long it has been quiet
+  const audDb = o => { o.an.getFloatTimeDomainData(o.buf); let sum = 0, pk = 0; for (const v of o.buf) { sum += v * v; const a = Math.abs(v); if (a > pk) pk = a; } return [Math.max(-100, 10 * Math.log10(sum / o.buf.length || 1e-10)), Math.max(-100, 20 * Math.log10(pk || 1e-10))]; };
+  const audFmt = ms => { const t = Math.round(ms / 1000); return t < 60 ? t + ' s' : Math.floor(t / 60) + ' min ' + (t % 60) + ' s'; };
+  function audState(inp) {
+    const o = audS[inp.id], A = AUD();
+    if (!o || o.err || !o.an) return { k: 'err', text: !o || !o.err ? 'Starting…' : o.why === 'NotAllowedError' ? 'Not allowed (microphone access)' : o.why === 'NotReadableError' ? 'In use by another program' : 'Not found: plugged in?' };
+    if (audCtx && audCtx.state !== 'running') return { k: 'err', text: 'Click anywhere to start the meter' };
+    const q = o.quiet ? Date.now() - o.quiet : 0;
+    if (!inp.watch) return { k: o.db > A.quietDb ? 'ok' : 'idle', text: o.db > A.quietDb ? 'Sound' : 'Quiet (not watched)' };
+    if (o.alert) return { k: 'alert', text: 'NO SOUND for ' + audFmt(q) };
+    if (o.quiet && q > 1500) return { k: 'quiet', text: 'Quiet ' + audFmt(q) };
+    return { k: 'ok', text: 'Sound' };
+  }
+  setInterval(() => {
+    const A = AUD();
+    for (const inp of A.inputs) {
+      const o = audS[inp.id]; if (!o || !o.an || !audCtx || audCtx.state !== 'running') continue;
+      const [rms, pk] = audDb(o);
+      o.db = rms; o.peak = Math.max(pk, o.peak - 1.5);
+      if (rms > A.quietDb) { if (o.alert) { o.alert = false; toast('Sound is back: ' + inp.name, 'success'); } o.quiet = 0; }
+      else if (!o.quiet) o.quiet = Date.now();
+      if (inp.watch && o.quiet && !o.alert && Date.now() - o.quiet >= A.quietSec * 1000) { o.alert = true; toast('No sound from ' + inp.name + ' for ' + A.quietSec + ' s', 'error'); }
+      if (!inp.watch) o.alert = false;
+    }
+    audDraw();
+  }, 100);
+
+  // the meter: -60 dB .. 0 dB; green, then yellow from -18, red from -6; the peak as a line
+  const audPct = db => Math.max(0, Math.min(100, (db + 60) / 60 * 100));
+  const audMeter = () => '<div class="ameter"><i class="lv"></i><b class="pk"></b><span class="qz"></span></div>';
+  function audMeterSet(el, o, A) {
+    if (!el) return;
+    el.querySelector('.lv').style.width = (o && o.an ? audPct(o.db) : 0) + '%';
+    el.querySelector('.pk').style.left = (o && o.an ? audPct(o.peak) : 0) + '%';
+    el.querySelector('.qz').style.left = audPct(A.quietDb) + '%';
+  }
+  function audDraw() {
+    const A = AUD(), watched = A.inputs.filter(i => i.watch), bad = watched.filter(i => audS[i.id] && audS[i.id].alert);
+    // the top bar: every watched input, and red when one has no sound
+    const chip = $('#audChip');
+    if (chip) {
+      chip.style.display = A.inputs.length ? '' : 'none';
+      chip.className = 'audchip' + (bad.length ? ' alert' : watched.some(i => audState(i).k === 'quiet') ? ' quiet' : '');
+      const want = A.inputs.map(i => i.id).join('|');
+      if (chip.dataset.k !== want) { chip.dataset.k = want; chip.innerHTML = '<i class="bi bi-soundwave"></i>' + A.inputs.map(i => `<span class="amini" data-id="${i.id}" title="${esc(i.name)}"><i></i></span>`).join('') + '<b></b>'; }
+      A.inputs.forEach(i => { const m = chip.querySelector(`.amini[data-id="${i.id}"] i`), o = audS[i.id]; if (m) m.style.height = (o && o.an ? audPct(o.db) : 0) + '%'; });
+      chip.querySelector('b').textContent = bad.length ? 'NO SOUND: ' + bad.map(i => i.name).join(', ') : '';
+    }
+    const sb = $('#tabs button[data-tab="audio"]'); if (sb) sb.classList.toggle('alarm', !!bad.length);
+    if (!$('#t-audio').classList.contains('on')) return;
+    $$('#audList .acard').forEach(c => {
+      const inp = A.inputs.find(i => i.id === c.dataset.id); if (!inp) return;
+      const o = audS[inp.id], st = audState(inp);
+      audMeterSet(c.querySelector('.ameter'), o, A);
+      c.className = 'acard ' + st.k;
+      c.querySelector('.ast').textContent = st.text;
+      c.querySelector('.adb').textContent = o && o.an ? Math.round(o.db) + ' dB' : '';
+    });
+  }
+
+  // the Audio page
+  function drawAudio() {
+    const A = AUD();
+    $('#audQuiet').value = String(A.quietDb); $('#audSec').value = A.quietSec;
+    $('#audList').innerHTML = A.inputs.length ? A.inputs.map(i => `<div class="acard" data-id="${i.id}">
+        <div class="ahead"><i class="bi bi-mic"></i><div class="flex-grow-1"><b>${esc(i.name)}</b><small>${esc(i.label || 'the computer\'s sound input')}${i.ch ? ' · channel ' + i.ch : ''}${audS[i.id] && audS[i.id].noCh ? ' (only ' + audS[i.id].noCh + ' now: all mixed)' : ''}</small></div>
+          <span class="ast"></span><span class="adb"></span>
+          <div class="form-check form-switch m-0" title="Warn when this has no sound"><input class="form-check-input" type="checkbox" data-a="watch" ${i.watch ? 'checked' : ''}><label class="form-check-label small">Watch</label></div>
+          <button class="btn btn-sm ${audS[i.id] && audS[i.id].el && !audS[i.id].el.paused ? 'btn-primary' : 'btn-outline-secondary'}" data-a="listen" title="Listen on this computer (headphones)"><i class="bi bi-headphones"></i></button>
+          <button class="btn btn-sm btn-outline-secondary" data-a="edit" title="Settings"><i class="bi bi-gear"></i></button>
+          <button class="btn btn-sm btn-outline-danger" data-a="del" title="Remove"><i class="bi bi-trash"></i></button></div>
+        ${audMeter()}
+      </div>`).join('')
+      : '<div class="camnone"><i class="bi bi-mic-mute"></i><b>No audio inputs yet</b><span>Press <b>Add an audio input</b>: the mixer\'s feed into this computer (a USB audio interface or line in), a microphone, or a capture card\'s sound.</span></div>';
+    audOuts(); drawAudDevs();
+    audDraw();
+  }
+  async function audDevices(kind) {
+    if (!navigator.mediaDevices) return [];
+    try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach(t => t.stop()); } catch (e) {}
+    return (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter(d => d.kind === kind);
+  }
+  async function audOuts() {
+    const outs = await audDevices('audiooutput'), A = AUD(), sel = $('#audOut');
+    sel.innerHTML = '<option value="">This computer\'s sound (the default)</option>' + outs.filter(d => d.deviceId && d.deviceId !== 'default').map(d => `<option value="${esc(d.deviceId)}" ${d.deviceId === A.out ? 'selected' : ''}>${esc(d.label || 'Output')}</option>`).join('');
+  }
+  // how many channels an input has (a multi-channel interface: 4, 8, 18...; most others 1 or 2)
+  async function audChans(dev) {
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: dev ? { exact: dev } : undefined, channelCount: { ideal: 32 }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const n = (st.getAudioTracks()[0].getSettings() || {}).channelCount || 2; st.getTracks().forEach(t => t.stop()); return n;
+    } catch (e) { return 0; }
+  }
+  const audChOpts = (n, cur) => `<option value="">All channels (mixed)</option>` + Array.from({ length: Math.max(n, cur || 0, 2) }, (_, k) => k + 1).map(c => `<option value="${c}" ${+cur === c ? 'selected' : ''}>Channel ${c}${n === 2 ? (c === 1 ? ' (left)' : ' (right)') : ''}${c > n ? ' (not there now)' : ''}</option>`).join('');
+  async function audEdit(inp, pre) {
+    await audScan();
+    const devs = audDevList, pick = pre || (inp && devs.find(d => d.deviceId === inp.dev || (d.label && d.label === inp.label)));
+    const r = await Swal.fire({
+      title: inp ? 'Audio: ' + esc(inp.name) : 'Add an audio input', showCancelButton: true, confirmButtonText: inp ? 'Save' : 'Add', reverseButtons: true,
+      html: `<div class="text-start camform">
+        <label>Name <input id="aeName" class="form-control form-control-sm" value="${esc(inp ? inp.name : A_NAMES[AUD().inputs.length] || 'Audio ' + (AUD().inputs.length + 1))}"></label>
+        <label>Sound input on this computer <select id="aeDev" class="form-select form-select-sm">${devs.length ? devs.map((d, i) => `<option value="${esc(d.deviceId)}" data-l="${esc(d.label)}" ${pick && d.deviceId === pick.deviceId ? 'selected' : ''}>${esc(audDevName(d, i))}${d.deviceId === 'default' ? '' : ' · ' + esc(audKind(d.label)[0])}</option>`).join('') : '<option value="">No sound input found</option>'}${inp && !pick && inp.label ? `<option value="${esc(inp.dev)}" data-l="${esc(inp.label)}" selected>${esc(inp.label)} (not plugged in now)</option>` : ''}</select></label>
+        <label>Channel <select id="aeCh" class="form-select form-select-sm">${audChOpts(2, inp && inp.ch)}</select><span class="hint d-block mt-1 mb-0" id="aeChN">Multi-channel interface: pick the channel the mixer feed comes in on.</span></label>
+        <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="aeWatch" ${!inp || inp.watch ? 'checked' : ''}><label class="form-check-label" for="aeWatch">Watch it: warn when there is no sound</label></div>
+        ${audDevErr ? `<div class="alert alert-warning py-2 small">${esc(audDevErr)}</div>` : ''}
+        <p class="hint">The mixer's feed usually comes in through a USB audio interface, the line in, or a capture card (HDMI / SDI) that carries the sound. Not sure which? Use <b>Test</b> in the device list.</p></div>`,
+      didOpen: () => {
+        const probe = async () => { const n = await audChans($('#aeDev').value); const cur = $('#aeCh').value; $('#aeCh').innerHTML = audChOpts(n || 2, cur); $('#aeChN').textContent = n ? 'This input has ' + n + ' channel' + (n > 1 ? 's' : '') + '.' + (n > 2 ? ' Pick the one the mixer feed comes in on, or all.' : '') : 'Could not open it to count its channels (in use, or unplugged?).'; };
+        $('#aeDev').onchange = () => { $('#aeCh').value = ''; probe(); };
+        probe();
+      },
+      preConfirm: () => { const o = $('#aeDev').selectedOptions[0]; return { name: $('#aeName').value.trim() || 'Audio', dev: o ? o.value : '', label: o ? o.dataset.l || '' : '', ch: +$('#aeCh').value || 0, watch: $('#aeWatch').checked }; },
+    });
+    if (!r.isConfirmed) return;
+    const id = inp ? inp.id : 'a' + Date.now().toString(36);
+    await audSet(a => { const i = a.inputs.findIndex(x => x.id === id), v = Object.assign({ id }, r.value); if (i >= 0) a.inputs[i] = v; else a.inputs.push(v); });
+    drawAudio();
+  }
+  const A_NAMES = ['Mixer (hall sound)', 'Livestream mix', 'Pulpit mic'];
+  // Listen: the input on this computer's sound output (or the one picked: headphones), so it is not sent to the hall
+  async function audListen(inp) {
+    const o = audS[inp.id]; if (!o || !o.stream) return toast('That input is not working yet', 'warning');
+    if (o.el && !o.el.paused) { o.el.pause(); return drawAudio(); }
+    o.el = o.el || new Audio(); o.el.srcObject = o.stream;
+    const out = AUD().out;
+    try { if (o.el.setSinkId) await o.el.setSinkId(out || ''); } catch (e) {}
+    o.el.play().catch(() => {});
+    if (!out) toast('Listening on this computer\'s sound output: pick your headphones under "Listen on" if that is the hall', 'info');
+    drawAudio();
+  }
+  // a change from anywhere (the dialog, another window): the cards follow
+  let audKey = '';
+  APP.onState(s => { const k = JSON.stringify(((s.settings.audio || {}).inputs) || []); if (k !== audKey) { audKey = k; if ($('#t-audio').classList.contains('on')) setTimeout(drawAudio, 300); } });
+  $('#audAdd').onclick = () => audEdit(null);
+  $('#audQuiet').onchange = () => audSet(a => { a.quietDb = +$('#audQuiet').value; });
+  $('#audSec').onchange = () => audSet(a => { a.quietSec = Math.max(2, Math.min(600, +$('#audSec').value || 10)); });
+  $('#audOut').onchange = () => { const v = $('#audOut').value; audSet(a => { a.out = v; }); Object.values(audS).forEach(o => { if (o.el && o.el.setSinkId) o.el.setSinkId(v).catch(() => {}); }); };
+  // Sound devices on this computer: every input Windows / macOS offers (USB audio interfaces and mixers, line in,
+  // microphones, capture cards' HDMI / SDI sound, virtual and network audio such as VB-Cable, Voicemeeter, Dante, NDI),
+  // what kind each looks like, which ones are in use, a Test meter to find the one with the sound, and + Add.
+  const AUD_KINDS = [
+    [/hdmi|capture|cam ?link|elgato|magewell|blackmagic|decklink|ultrastudio|avermedia|sdi|video/i, 'Capture card sound', 'display'],
+    [/voicemeeter|vb-audio|cable output|virtual|ndi|dante|obs|vmix|loopback|stereo mix|what u hear/i, 'Virtual / network audio', 'diagram-3'],
+    [/usb|focusrite|scarlett|behringer|umc|presonus|motu|steinberg|audient|tascam|yamaha|soundcraft|allen|x32|x-?usb|xr\d|qu-|mackie|rode|zoom|roland|m-audio|interface|mixer/i, 'USB audio interface / mixer', 'sliders'],
+    [/line/i, 'Line in', 'plug'],
+    [/mic|microphone|array|headset|webcam|camera/i, 'Microphone', 'mic'],
+  ];
+  const audKind = l => (AUD_KINDS.find(([re]) => re.test(l || '')) || [0, 'Sound input', 'soundwave']).slice(1);
+  let audDevList = [], audDevErr = '', audTest = null;   // audTest: { dev, stream, src, an, buf, t }
+  async function audScan() {
+    audDevErr = '';
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) { audDevErr = 'Sound inputs cannot be listed here.'; audDevList = []; return; }
+    // the names only show once sound input is allowed: ask once (the app allows it without a question)
+    let L = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+    if (L.some(d => d.kind === 'audioinput' && !d.label)) {
+      try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach(t => t.stop()); }
+      catch (e) { audDevErr = e && e.name === 'NotAllowedError' ? 'Sound input is not allowed: allow the microphone for this app (Windows Settings › Privacy › Microphone; Mac: System Settings › Privacy › Microphone).' : e && e.name === 'NotFoundError' ? 'No sound input found: plug in the audio interface or capture card.' : 'The sound inputs could not be opened.'; }
+      L = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+    }
+    audDevList = L.filter(d => d.kind === 'audioinput' && d.deviceId !== 'communications');
+  }
+  function audDevName(d, i) {
+    if (d.deviceId === 'default') return 'The computer\'s default input' + (d.label ? ' (' + d.label.replace(/^Default - /i, '') + ')' : '');
+    return d.label || 'Sound input ' + (i + 1);
+  }
+  async function drawAudDevs() {
+    const box = $('#audDevs'); if (!box) return;
+    await audScan();
+    const A = AUD();
+    const used = d => A.inputs.filter(i => i.dev === d.deviceId || (d.label && i.label === d.label));
+    box.innerHTML = (audDevErr ? `<div class="alert alert-warning py-2 small mb-2">${esc(audDevErr)}</div>` : '') + (audDevList.length ? audDevList.map((d, i) => {
+      const [kind, ic] = d.deviceId === 'default' ? ['Whatever is set as default', 'gear'] : audKind(d.label), u = used(d);
+      return `<div class="adev" data-dev="${esc(d.deviceId)}"><i class="bi bi-${ic}"></i><div class="flex-grow-1"><b>${esc(audDevName(d, i))}</b><small>${esc(kind)}${u.length ? ' · in use: ' + esc(u.map(x => x.name).join(', ')) : ''}</small>
+        <div class="ameter adtest" ${audTest && audTest.dev === d.deviceId ? '' : 'hidden'}><i class="lv"></i><b class="pk"></b><span class="qz"></span></div></div>
+        <button class="btn btn-sm ${audTest && audTest.dev === d.deviceId ? 'btn-primary' : 'btn-outline-secondary'}" data-t="test" title="A meter for this one, to see if the sound comes in here"><i class="bi bi-activity"></i> Test</button>
+        <button class="btn btn-sm btn-outline-primary" data-t="add" title="Add it to the inputs above"><i class="bi bi-plus-lg"></i> Add</button></div>`;
+    }).join('') : (audDevErr ? '' : '<div class="hint">No sound inputs found. Plug in the audio interface or capture card; the list updates by itself.</div>'));
+  }
+  async function audTestOff() { if (!audTest) return; try { audTest.src.disconnect(); audTest.stream.getTracks().forEach(t => t.stop()); } catch (e) {} audTest = null; }
+  async function audTestOn(dev) {
+    const was = audTest && audTest.dev; await audTestOff(); if (was === dev) return drawAudDevs();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: dev }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const ctx = audCtxOn(), src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser(); an.fftSize = 2048; src.connect(an);
+      audTest = { dev, stream, src, an, buf: new Float32Array(2048), db: -100, peak: -100 };
+    } catch (e) { toast('That input could not be opened (in use by another program, or unplugged?)', 'warning'); }
+    drawAudDevs();
+  }
+  setInterval(() => {
+    if (!audTest || !audCtx) return;
+    if (!$('#t-audio').classList.contains('on')) return audTestOff();
+    const [rms, pk] = audDb(audTest); audTest.db = rms; audTest.peak = Math.max(pk, audTest.peak - 1.5);
+    const el = document.querySelector(`#audDevs .adev[data-dev="${CSS.escape(audTest.dev)}"] .adtest`); audMeterSet(el, audTest, AUD());
+  }, 100);
+  $('#audDevs').onclick = e => {
+    const b = e.target.closest('[data-t]'); if (!b) return;
+    const d = audDevList.find(x => x.deviceId === b.closest('.adev').dataset.dev); if (!d) return;
+    if (b.dataset.t === 'test') audTestOn(d.deviceId);
+    else audEdit(null, d);
+  };
+  $('#audDevRef').onclick = drawAudDevs;
+  // plugged in or out: the list updates, a lost input is opened again at once, and a new device is named
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', async () => {
+    const before = new Set(audDevList.map(d => d.deviceId));
+    await audScan();
+    const added = audDevList.filter(d => d.deviceId !== 'default' && !before.has(d.deviceId));
+    if (before.size && added.length) toast('Sound input plugged in: ' + added.map(d => d.label || 'a new input').join(', '), 'info');
+    AUD().inputs.forEach(i => { const o = audS[i.id]; if (!o || o.err) { audClose(i.id); audOpen(i); } });
+    if ($('#t-audio').classList.contains('on')) drawAudDevs();
+  });
+  $('#audList').onclick = async e => {
+    const b = e.target.closest('[data-a]'); if (!b || b.dataset.a === 'watch') return;
+    const id = b.closest('.acard').dataset.id, inp = AUD().inputs.find(x => x.id === id);
+    if (b.dataset.a === 'edit') return audEdit(inp);
+    if (b.dataset.a === 'listen') return audListen(inp);
+    if (b.dataset.a === 'del' && await ask('Remove ' + inp.name + '?', 'Its meter and warning go away.', 'Remove')) { await audSet(a => { a.inputs = a.inputs.filter(x => x.id !== id); }); drawAudio(); }
+  };
+  $('#audList').onchange = e => { const c = e.target.closest('[data-a="watch"]'); if (!c) return; const id = c.closest('.acard').dataset.id; audSet(a => { const x = a.inputs.find(y => y.id === id); if (x) x.watch = c.checked; }); };
+  $('#audChip').onclick = () => { tab('audio'); drawAudio(); };
+  $('#tabs button[data-tab="audio"]').addEventListener('click', drawAudio);
+  if ($('#t-audio').classList.contains('on')) drawAudio();
+
+  // Mute: the app's own sound to the hall (music, videos), all at once or one by one; settings.mute = { all, music, video }
+  const MUTE = () => APP.state.settings.mute || {};
+  const muteSet = (k, v) => APP.change(s => { const m = s.settings.mute = Object.assign({}, s.settings.mute); m[k] = v == null ? !m[k] : v; });
+  const muted = k => !!(MUTE().all || MUTE()[k]);
+  function drawMute() {
+    const M = MUTE();
+    [['all', '#muteAll'], ['music', '#muteMusic'], ['video', '#muteVideo']].forEach(([k, sel]) => {
+      const b = $(sel); if (!b) return;
+      const on = !!M[k];
+      b.classList.toggle('btn-danger', on); b.classList.toggle('btn-outline-secondary', !on);
+      b.querySelector('i').className = 'bi bi-' + (on ? 'volume-mute-fill' : 'volume-up');
+    });
+    const chip = $('#muteChip'); if (chip) chip.style.display = M.all || M.music || M.video ? '' : 'none';
+    if (chip) chip.textContent = M.all ? 'MUTED' : 'Muted: ' + [M.music && 'music', M.video && 'videos'].filter(Boolean).join(', ');
+  }
+  $('#muteAll').onclick = () => muteSet('all');
+  $('#muteMusic').onclick = () => muteSet('music');
+  $('#muteVideo').onclick = () => muteSet('video');
+  $('#muteChip').onclick = () => { tab('audio'); drawAudio(); };
+  APP.onState(drawMute);
+
+  // ---------- Checks: before the program or service, everything checked in one go. Each check is a problem (red),
+  // a warning (yellow) or fine (green), with a button that fixes it or opens where to fix it. Things the app cannot
+  // see (the projector is on, the mics...) are a list the operator ticks; settings.checklist keeps that list.
+  const CHK_DEF = ['Projector / TVs switched on and on the right input', 'Mics and the mixer checked', 'Livestream computer ready', 'Clicker / remote has batteries'];
+  let chkLast = store.get('chkLast', null);         // { at, fail, warn, ok }
+  const chkTimeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
+  const fileOk = async src => { try { const r = await fetch(src, { method: 'HEAD', cache: 'no-store' }); return r.ok; } catch (e) { return false; } };
+  async function chkRun() {
+    const s = APP.state, R = [];
+    const add = (group, k, title, detail, fix) => R.push({ group, k, title, detail: detail || '', fix });
+    const go = t => ({ label: 'Open', run: () => tab(t) });
+    // the hall screen
+    await displays();
+    const D = out.displays || [], O = out.output || {};
+    if (!out.displays) add('Hall screen', 'warn', 'The hall screen could not be checked', 'Only in the app.');
+    else {
+      add('Hall screen', out.visible ? 'ok' : 'fail', out.visible ? 'The hall screen is showing' : 'The hall screen is hidden', '', out.visible ? null : { label: 'Show it', run: () => setOut({ show: true }) });
+      add('Hall screen', D.length > 1 ? 'ok' : 'warn', D.length > 1 ? D.length + ' displays connected' : 'Only one display is connected', D.length > 1 ? 'The hall screen is on ' + (scrMainDisplay() || 'the second display') : 'Plug in the projector / TV, or the hall screen covers this monitor.', D.length > 1 ? null : go('screens'));
+      add('Hall screen', O.full !== false ? 'ok' : 'warn', O.full !== false ? 'Full screen is on' : 'Full screen is off', '', O.full !== false ? null : { label: 'Turn on', run: () => setOut({ full: true, show: true }) });
+      const ex = (O.screens || []).filter(x => x.on);
+      if (ex.length) add('Hall screen', 'ok', ex.length + ' more screen' + (ex.length > 1 ? 's' : '') + ' on', ex.map(x => x.label || 'Screen ' + x.id).join(', '));
+    }
+    // lyrics and Bible
+    if (s.settings.lyrics === 'ld') add('Lyrics and Bible', ldInfo && ldInfo.connected ? 'ok' : 'fail', ldInfo && ldInfo.connected ? 'LyricDisplay is connected' : 'LyricDisplay is not connected', ldInfo && ldInfo.connected ? '' : 'Start LyricDisplay on this computer, or check its address in Settings.', go('settings'));
+    else add('Lyrics and Bible', songs.length ? 'ok' : 'fail', songs.length ? songs.length + ' songs in the library' : 'No songs found', songs.length ? '' : 'Add your song folders in Settings › Song library.', songs.length ? null : go('settings'));
+    const set = s.setlist || [], names = new Set(songs.map(x => x.name || x)), lost = set.filter(n => s.settings.lyrics !== 'ld' && songs.length && !names.has(n));
+    add('Lyrics and Bible', !set.length ? 'warn' : lost.length ? 'fail' : 'ok', !set.length ? 'The song set list is empty' : lost.length ? lost.length + ' song' + (lost.length > 1 ? 's' : '') + ' in the set list not found' : set.length + ' songs in the set list', lost.map(short).join(', '), go('lyrics'));
+    if (s.settings.bible === 'bs') { const ok = $('#bsPill').classList.contains('ok'); add('Lyrics and Bible', ok ? 'ok' : 'fail', ok ? 'BibleShow is connected' : 'BibleShow is not sending verses', ok ? '' : 'Turn on its Data output, and check the folder in Settings.', go('settings')); }
+    add('Lyrics and Bible', (s.bibleList || []).length ? 'ok' : 'warn', (s.bibleList || []).length ? (s.bibleList.length + ' scriptures ready') : 'No scriptures in the Bible set list', '', go('bible'));
+    // the rundown: every cue's slides, pictures, videos and music are there
+    const cues = (s.rundown || []).filter(x => !x.head);
+    if (!cues.length) add('Rundown', 'warn', 'The rundown is empty', 'Fine if you run the service without one.', go('rundown'));
+    else {
+      const miss = [];
+      for (const it of cues) {
+        const c = it.cue || {}, lab = it.label || 'a cue';
+        if (c.main && c.main.type === 'slide' && !decks.find(d => d.name === c.main.deck)) miss.push(lab + ' (slides: ' + c.main.deck + ')');
+        if (c.main && c.main.type === 'cam' && !(c.main.cams || []).every(id => camById(id))) miss.push(lab + ' (a camera that was removed)');
+        for (const src of [c.bg && c.bg.src, c.music && c.music.src].filter(x => x && x.startsWith('/'))) if (!(await fileOk(src))) miss.push(lab + ' (' + decodeURIComponent(src.split('/').pop()) + ')');
+        if (c.song && s.settings.lyrics !== 'ld' && songs.length && !names.has(c.song)) miss.push(lab + ' (song: ' + short(c.song) + ')');
+      }
+      add('Rundown', miss.length ? 'fail' : 'ok', miss.length ? miss.length + ' cue' + (miss.length > 1 ? 's are' : ' is') + ' missing something' : cues.length + ' cues, everything they use is there', miss.join(' · '), go('rundown'));
+    }
+    if (decks.length) add('Rundown', 'ok', decks.length + ' presentation' + (decks.length > 1 ? 's' : '') + ' ready');
+    // cameras: each one opens (PTZ cameras are not moved: only their address is checked)
+    for (const c of picCams()) {
+      let ok = false; try { await chkTimeout(APP.camStream(c), 5000); ok = true; } catch (e) {}
+      add('Cameras', ok ? 'ok' : 'fail', c.name + (ok ? ' is working' : ' is not found'), ok ? '' : 'Is it plugged in? ' + (c.label || ''), go('cams'));
+    }
+    for (const c of cams().filter(x => x.ptz && x.ptz.brand)) add('Cameras', c.ptz.ip ? 'ok' : 'warn', c.name + (c.ptz.ip ? ': PTZ at ' + c.ptz.ip : ': PTZ has no IP address'), c.ptz.ip ? 'Not moved by the check: try it on the PTZ page.' : '', go(c.ptz.ip ? 'ptz' : 'cams'));
+    // sound
+    const A = AUD();
+    for (const i of A.inputs.filter(x => x.watch)) {
+      const o = audS[i.id];
+      const st = !o || o.err || !o.an ? 'fail' : o.db > A.quietDb ? 'ok' : 'warn';
+      add('Sound', st, i.name + (st === 'ok' ? ': sound is coming in (' + Math.round(o.db) + ' dB)' : st === 'warn' ? ': no sound right now' : ': not found'), st === 'warn' ? 'Fine if nothing is playing yet; make a sound to test it.' : '', go('audio'));
+    }
+    if (!A.inputs.length) add('Sound', 'warn', 'No audio input is watched', 'Add the mixer\'s feed on the Audio page to be warned when there is no sound.', go('audio'));
+    const M = s.settings.mute || {};
+    if (M.all || M.music || M.video) add('Sound', 'warn', M.all ? 'All the app\'s sound is muted' : 'Muted: ' + [M.music && 'music', M.video && 'videos'].filter(Boolean).join(', '), '', { label: 'Unmute', run: () => APP.change(x => { x.settings.mute = {}; }) });
+    else add('Sound', 'ok', 'The app\'s sound is not muted');
+    // what is up now
+    const P = s.program;
+    if (P.main || P.ov.some(Boolean)) add('Now', 'warn', 'Something is on the hall screen now', what(P.main) || 'An overlay', { label: 'Clear all', run: () => APP.change(x => { x.program.main = null; x.program.ov = x.program.ov.map(() => null); }) });
+    else add('Now', 'ok', 'The hall screen is clear, ready to start');
+    return R;
+  }
+  const CHK = { fail: ['x-circle-fill', 'Problem'], warn: ['exclamation-triangle-fill', 'Check'], ok: ['check-circle-fill', 'Fine'] };
+  let chkR = null;
+  function drawChecks() {
+    const list = (APP.state.settings.checklist || CHK_DEF), ticks = store.get('chkTicks', {});
+    $('#chkManual').innerHTML = list.map((t, i) => `<label class="chkman"><input type="checkbox" class="form-check-input" data-i="${i}" ${ticks[t] ? 'checked' : ''}> <span>${esc(t)}</span><button class="btn btn-sm btn-link text-danger p-0 ms-auto" data-del="${i}" title="Remove"><i class="bi bi-x"></i></button></label>`).join('');
+    if (!chkR) { $('#chkSum').innerHTML = chkLast ? `Last checked ${new Date(chkLast.at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Not checked yet: press <b>Run the checks</b>.'; $('#chkList').innerHTML = ''; return; }
+    const n = k => chkR.filter(x => x.k === k).length, done = list.filter(t => ticks[t]).length;
+    $('#chkSum').className = 'chksum ' + (n('fail') ? 'fail' : n('warn') ? 'warn' : 'ok');
+    $('#chkSum').innerHTML = (n('fail') ? `<b>${n('fail')} problem${n('fail') > 1 ? 's' : ''}</b>` : n('warn') ? '<b>Almost ready</b>' : '<b>Ready</b>') + ` · ${n('ok')} fine · ${n('warn')} to check · ${n('fail')} problems · your list ${done} of ${list.length}`;
+    let g = '';
+    $('#chkList').innerHTML = chkR.map((x, i) => (x.group !== g ? `<h6 class="chkg">${esc(g = x.group)}</h6>` : '') + `<div class="chkrow ${x.k}"><i class="bi bi-${CHK[x.k][0]}"></i><div class="flex-grow-1"><b>${esc(x.title)}</b>${x.detail ? `<small>${esc(x.detail)}</small>` : ''}</div>${x.fix ? `<button class="btn btn-sm btn-outline-secondary" data-fix="${i}">${esc(x.fix.label)}</button>` : ''}</div>`).join('');
+  }
+  async function chkGo() {
+    const b = $('#chkRun'); b.disabled = true; b.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Checking…';
+    try { chkR = await chkRun(); } catch (e) { console.error(e); toast('A check could not run', 'warning'); }
+    b.disabled = false; b.innerHTML = '<i class="bi bi-play-circle"></i> Run the checks again';
+    if (chkR) { chkLast = { at: Date.now(), fail: chkR.filter(x => x.k === 'fail').length, warn: chkR.filter(x => x.k === 'warn').length, ok: chkR.filter(x => x.k === 'ok').length }; store.set('chkLast', chkLast); }
+    drawChecks();
+    if (typeof drawDash === 'function') drawDash(APP.state);
+  }
+  $('#chkRun').onclick = chkGo;
+  $('#chkList').onclick = async e => { const b = e.target.closest('[data-fix]'); if (!b) return; const x = chkR[+b.dataset.fix]; await x.fix.run(); if (!['Open'].includes(x.fix.label)) setTimeout(chkGo, 600); };
+  $('#chkManual').onchange = e => { const c = e.target.closest('[data-i]'); if (!c) return; const t = (APP.state.settings.checklist || CHK_DEF)[+c.dataset.i], k = store.get('chkTicks', {}); if (c.checked) k[t] = 1; else delete k[t]; store.set('chkTicks', k); drawChecks(); };
+  $('#chkManual').onclick = e => { const b = e.target.closest('[data-del]'); if (!b) return; e.preventDefault(); APP.change(s => { const L = (s.settings.checklist || CHK_DEF).slice(); L.splice(+b.dataset.del, 1); s.settings.checklist = L; }).then(drawChecks); };
+  $('#chkAdd').onclick = async () => { const t = await askText('Add to your list', ''); if (t && t.trim()) { await APP.change(s => { s.settings.checklist = (s.settings.checklist || CHK_DEF).concat(t.trim()); }); drawChecks(); } };
+  $('#chkUntick').onclick = () => { store.set('chkTicks', {}); drawChecks(); };
+  $('#tabs button[data-tab="checks"]').addEventListener('click', () => { drawChecks(); if (!chkR) chkGo(); });
+  if ($('#t-checks').classList.contains('on')) { drawChecks(); chkGo(); }
+
+  // ---------- Dashboard: every input as a card: what it shows (on the hall screen, in Preview, or ready), its overlay,
+  // Preview / Out / Hide (the same as the bar on top of its own page), and a gear that opens its page
+  const DASH = [
+    ['lyrics', 'Lyrics', 'music-note-beamed', 'lyrics'], ['bible', 'Bible', 'book', 'bible'], ['pres', 'Slides', 'easel2', 'pres'],
+    ['announce', 'Announcement', 'megaphone', 'announce'], ['graphics', 'Graphics', 'window-fullscreen', 'graphics'],
+    ['lt', 'Lower third', 'person-badge', 'lt'], ['ticker', 'Ticker', 'newspaper', 'ticker'], ['bug', 'Logo bug', 'patch-check', 'anim'],
+    ['spin', 'Spinning logo', 'arrow-repeat', 'anim'], ['cams', 'Camera', 'camera-video', 'cams'], ['layouts', 'Layout', 'columns-gap', 'layouts'], ['checks', 'Checks', 'clipboard-check', 'checks'], ['audio', 'Audio', 'soundwave', 'audio'], ['bg', 'Media', 'image', 'bg'], ['video', 'Video', 'film', 'video'], ['music', 'Music', 'music-note-list', 'music'],
+  ];
+  // what a card shows: { st: 'on' | 'pv' | '', text, sub, img, dark }
+  function dashOf(sec, s) {
+    const pg = s.program.main, pv = s.preview.main;
+    const main = t => isT(pg, t) ? ['on', pg] : isT(pv, t) ? ['pv', pv] : ['', null];
+    const ovAt = (L, k) => L.findIndex(o => o && o.kind === k);
+    if (sec === 'checks') {
+      if (!chkLast) return { st: '', big: 'clipboard-check', text: 'Not checked yet', sub: 'Run the checks before the service' };
+      return { st: chkLast.fail ? 'on' : '', big: chkLast.fail ? 'x-circle' : chkLast.warn ? 'exclamation-triangle' : 'check-circle', text: chkLast.fail ? chkLast.fail + ' problem' + (chkLast.fail > 1 ? 's' : '') : chkLast.warn ? 'Almost ready' : 'Ready', sub: 'Checked ' + new Date(chkLast.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · ' + chkLast.warn + ' to check' };
+    }
+    if (sec === 'audio') {
+      const A = AUD(), bad = A.inputs.filter(i => i.watch && audS[i.id] && audS[i.id].alert), M = s.settings.mute || {};
+      if (!A.inputs.length) return { st: '', big: 'soundwave', text: 'Add an audio input', sub: M.all ? 'MUTED' : '' };
+      return { st: bad.length ? 'on' : '', big: bad.length ? 'volume-mute' : 'soundwave', text: bad.length ? 'NO SOUND: ' + bad.map(i => i.name).join(', ') : 'Sound OK', sub: A.inputs.map(i => i.name + ' ' + (audS[i.id] && audS[i.id].an ? Math.round(audS[i.id].db) + ' dB' : '-')).join(' · ') + (M.all ? ' · MUTED' : '') };
+    }
+    if (sec === 'cams' || sec === 'layouts') {
+      const want = m => isT(m, 'cam') && (m.layout === 'full') === (sec === 'cams'), m = want(pg) ? pg : want(pv) ? pv : null, st = m ? (m === pg ? 'on' : 'pv') : '';
+      if (sec === 'cams') { const c = camById(m ? m.cams[0] : camSel) || picCams()[0]; return c ? { st, cam: c, text: c.name, sub: m ? '' : 'Picked' } : { st, text: 'Add a camera', big: 'camera-video' }; }
+      return { st, big: 'columns-gap', text: m ? camDesc(m) : (LAYS.find(l => l[0] === CL.lay) || LAYS[0])[1], sub: m ? '' : 'Ready' };
+    }
+    if (OVDEF[sec] != null) {
+      const a = ovAt(s.program.ov, sec), b = ovAt(s.preview.ov, sec), o = a >= 0 ? s.program.ov[a] : b >= 0 ? s.preview.ov[b] : null;
+      const at = a >= 0 ? a + 1 : b >= 0 ? b + 1 : 0, st = a >= 0 ? 'on' : b >= 0 ? 'pv' : '';
+      if (sec === 'lt') {
+        const x = o ? o.lt : (() => { try { return ltFromForm(); } catch (e) { return null; } })();
+        const f0 = (x && x.fields) || {}, f = Object.fromEntries(Object.entries(f0).filter(([k, v]) => v && v !== '-'));
+        return { st, at, text: f.name || f.title || f.line1 || f.text || (x ? LTKN[x.kind] || 'Lower third' : 'Lower third'), sub: [f.title, f.topic].filter(v => v && v !== '-' && v !== f.name).join(' · '), img: x && x.photo ? APP.media(x.photo) : '' };
+      }
+      if (sec === 'ticker') { const it = o || tkItem(); return { st, at, text: it ? it.items.split('\n')[0] : 'Write the ticker lines', sub: it && it.label !== '-' ? it.label : '' }; }
+      if (sec === 'bug') { const src = (o && o.src) || s.settings.bug.src; return { st, at, img: src || ($('#logo') && $('#logo').src) || '', contain: true, sub: src ? decodeURIComponent(src.split('/').pop()) : 'The church logo' }; }
+      return { st, at, img: ($('#logo') && $('#logo').src) || '', contain: true, sub: 'Spinning logo' };
+    }
+    if (sec === 'lyrics') {
+      const [st, m] = main('lyrics'), L = s.live, own = s.settings.lyrics !== 'ld';
+      if (!own) return { st, text: 'Follows LyricDisplay', sub: '' };
+      const line = L && L.items && L.items[L.index != null ? L.index : 0];
+      return { st, text: line ? String(line.mainLine ? line.mainLine + (line.translation ? "\n" + line.translation : "") : line).split('\n').slice(0, 2).join(' / ') : (L && L.song ? short(L.song) : 'Pick a song'), sub: L && L.song ? short(L.song) : (s.setlist[0] ? 'Next: ' + short(s.setlist[0]) : '') };
+    }
+    if (sec === 'bible') { const [st, m] = main('bible'); return m ? { st, text: m.text || 'Follows BibleShow', sub: m.ref || '' } : { st, text: 'Find a verse', sub: (s.bibleList || [])[0] ? 'Set list: ' + s.bibleList[0].ref : '' }; }
+    if (sec === 'pres') {
+      const [st, m] = main('slide'), d = m ? decks.find(x => x.name === m.deck) : decks.find(x => x.name === deck);
+      const f = m ? m.file : d && d.slides[0];
+      return { st, img: d && f ? slideUrl(d.name, f) : '', contain: true, text: d ? '' : 'Import a presentation', sub: d ? (d.title || d.name) + (m ? ' · ' + (m.index + 1) + ' of ' + m.count : '') : '' };
+    }
+    if (sec === 'announce') { const [st, m] = main('announce'), f = m ? (m.fields || {}) : { headline: $('#anHead').value, kicker: $('#anKicker').value }; return { st, text: (f.headline && f.headline !== '-' ? f.headline : 'Write an announcement'), sub: f.kicker && f.kicker !== '-' ? f.kicker : '' }; }
+    if (sec === 'graphics') { const [st, m] = main('screen'); return { st, text: m ? (m.label || m.name) : scName(scSel), sub: m ? '' : 'Ready', big: 'window-fullscreen' }; }
+    if (sec === 'bg') {
+      const b = s.preview.bg || s.program.bg, st = s.preview.bg ? 'pv' : '';
+      const hit = b && bgs.find(x => (x.b.src || x.b.name) === (b.src || b.name));
+      return { st, img: b && b.kind === 'image' ? b.src : hit ? hit.thumb : '', dark: !b || b.kind === 'black', text: !b || b.kind === 'black' ? 'Black' : '', sub: b && b.kind !== 'black' ? (hit ? hit.label : b.name || '') : '' };
+    }
+    if (sec === 'video') { const p = vLive(s), b = s.preview.bg && s.preview.bg.kind === 'video' ? s.preview.bg : null; return { st: p ? 'on' : b ? 'pv' : '', text: p ? p.name : b ? b.name : 'Pick a video', sub: p ? (p.paused ? 'Paused' : 'Playing') : '' }; }
+    if (sec === 'music') { const m = s.music, p = s.preview.music; return { st: m && !m.paused ? 'on' : p ? 'pv' : '', text: m ? m.name : p ? p.name : 'Pick a song', sub: m ? (m.paused ? 'Paused' : 'Playing') : '' }; }
+    return { st: '' };
+  }
+  function drawDash(s) {
+    const box = $('#dashGrid'); if (!box || !$('#t-dash').classList.contains('on')) return;
+    if (!box.children.length) {
+      box.innerHTML = DASH.map(([sec, name, ic, page]) => `<div class="dcard" data-sec="${sec}">
+        <div class="dhead"><i class="bi bi-${ic}"></i><b>${name}</b><span class="dov"></span><button class="dgear" data-go="${page}" title="Open ${name}"><i class="bi bi-gear"></i></button></div>
+        <div class="dthumb"><span class="dst"></span><div class="dimg"></div><div class="dtxt"><b></b><small></small></div></div>
+        <div class="dbtns">${sec === 'checks' ? '<button class="btn btn-sm btn-primary" data-a="chk"><i class="bi bi-play-circle"></i> Run the checks</button>' : sec === 'audio' ? '<button class="btn btn-sm btn-outline-secondary" data-a="mute" title="Mute / unmute all the app sound (M)"><i class="bi bi-volume-mute"></i> Mute all</button>' : `<button class="btn btn-sm btn-outline-primary" data-a="pv" title="Preview"><i class="bi bi-eye"></i></button><button class="btn btn-sm btn-danger" data-a="out" title="Out"><i class="bi bi-play-fill"></i> Out</button><button class="btn btn-sm btn-outline-secondary" data-a="hide" title="${sec === 'bg' ? 'Black' : 'Hide'}"><i class="bi bi-eye-slash"></i></button>`}${OVDEF[sec] != null ? `<select class="form-select form-select-sm dovsel" title="Which overlay it uses">${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}">Overlay ${n}</option>`).join('')}</select>` : ''}</div>
+      </div>`).join('');
+    }
+    for (const c of box.children) {
+      const sec = c.dataset.sec, d = dashOf(sec, s);
+      c.classList.toggle('on', d.st === 'on'); c.classList.toggle('pv', d.st === 'pv');
+      c.querySelector('.dst').textContent = d.st === 'on' ? (sec === 'music' || sec === 'video' ? 'PLAYING' : 'ON THE HALL SCREEN') : d.st === 'pv' ? 'IN PREVIEW' : '';
+      const im = c.querySelector('.dimg');
+      im.style.backgroundImage = d.img ? `url("${d.img}")` : ''; im.classList.toggle('contain', !!d.contain); c.querySelector('.dthumb').classList.toggle('dark', !!d.dark);
+if (d.cam) {
+        if (im.dataset.cam !== d.cam.id) { im.dataset.cam = d.cam.id; im.innerHTML = '<video muted autoplay playsinline style="width:100%;height:100%;object-fit:cover"></video>'; const v = im.firstChild; APP.camStream(d.cam).then(st => { v.srcObject = st; v.play().catch(() => {}); }).catch(() => {}); }
+      } else { im.dataset.cam = '';       im.innerHTML = !d.img && d.big ? `<i class="bi bi-${d.big}"></i>` : ''; }
+      c.querySelector('.dtxt b').textContent = d.text || ''; c.querySelector('.dtxt small').textContent = d.sub || '';
+      if (OVDEF[sec] != null) {
+        const n = d.at || ovCh(sec), sel = c.querySelector('.dovsel');
+        c.querySelector('.dov').innerHTML = `<span class="dnum${d.at ? ' live' : ''}" title="${d.at ? 'On overlay ' + d.at : 'Uses overlay ' + n}">${n}</span>`;
+        if (document.activeElement !== sel) sel.value = String(ovCh(sec));
+      }
+    }
+  }
+  $('#dashGrid').onclick = e => {
+    const g = e.target.closest('[data-go]'); if (g) { tab(g.dataset.go); const sec = g.closest('.dcard').dataset.sec; const p = $(`.pob[data-sec="${sec}"]`); if (p) setTimeout(() => p.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50); return; }
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    if (b.dataset.a === 'chk') { tab('checks'); drawChecks(); return chkGo(); }
+    if (b.dataset.a === 'mute') return muteSet('all');
+    const sec = b.closest('.dcard').dataset.sec, t = $(`.pob[data-sec="${sec}"] [data-a="${b.dataset.a}"]`);
+    if (t) t.click(); else if (b.dataset.a === 'pv') toast('Click a background on its page', 'info');
+  };
+  $('#dashGrid').onchange = e => {
+    const sel = e.target.closest('.dovsel'); if (!sel) return;
+    const sec = sel.closest('.dcard').dataset.sec; store.set('ov.' + sec, +sel.value);
+    const p = $(`.pob[data-sec="${sec}"] .ovsel`); if (p) p.value = sel.value;
+    drawDash(APP.state);
+  };
+  APP.onState(drawDash);
+  $('#tabs button[data-tab="dash"]').addEventListener('click', () => drawDash(APP.state));
+  document.addEventListener('bgs', () => drawDash(APP.state));
+
+  // ---------- keys (shortcuts): each action has one or more keys; Settings › Shortcuts changes them
+  // (settings.keys = { action id: [keys] }, only the ones changed from the defaults). A key is "1", "A", "F2", "Space",
+  // "ArrowRight", with Ctrl+ / Shift+ / Alt+ in front when held.
+  const slideEnd = n => { const m = [APP.state.program.main, APP.state.preview.main].find(x => x && x.type === 'slide'); if (m) return step(n); };
+  const KEYACT = [
+    ['Show', 'take', 'Take (Preview out)', ['Enter'], () => take()],
+    ['Show', 'words', 'Words on / off', ['Space'], () => words()],
+    ['Show', 'clear', 'Clear the words / slide', ['Escape'], () => clearMain()],
+    ['Show', 'black', 'Black background', ['0'], () => setBg({ kind: 'black' })],
+    ['Show', 'full', 'Full screen on / off', ['F'], () => setOut({ full: !$('#full').checked, show: true })],
+    ['Show', 'stinger', 'Wipe on / off', ['S'], () => APP.change(s => { s.settings.stinger = !s.settings.stinger; })],
+    ['Words', 'lyrics', 'Lyrics to Preview', ['L'], () => lyrics()],
+    ['Words', 'bible', 'Bible', ['B'], () => bible()],
+    ['Words', 'pres', 'Slides to Preview', ['P'], () => pres()],
+    ['Words', 'again', 'The last of Lyrics / Bible, out', ['A'], async () => { if (last === 'bible') { if (APP.state.settings.bible === 'bs') await bibleFollow(); } else await lyrics(); take(); }],
+    ['Words', 'next', 'Next (slide, verse, line)', ['ArrowRight', 'ArrowDown', 'PageDown'], () => move(1)],
+    ['Words', 'back', 'Back', ['ArrowLeft', 'ArrowUp', 'PageUp'], () => move(-1)],
+    ['Words', 'first', 'First slide', ['Home'], () => slideEnd(-9999)],
+    ['Words', 'lastSlide', 'Last slide', ['End'], () => slideEnd(9999)],
+    ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => ['Overlays', 'ov' + n, 'Overlay ' + n + ' in / out', [String(n)], () => ovToggle(n - 1)]),
+    ['Overlays', 'ticker', 'Ticker', ['T'], () => ticker()],
+    ['Overlays', 'upnext', 'Up Next', ['N'], () => upNext()],
+    ['Overlays', 'spin', 'Spin', ['R'], () => ovPreview('spin')],
+    ['Overlays', 'opener', 'Opener', ['O'], () => fx('logo')],
+    ...(B.campReveal ? [['Overlays', 'camp', 'Camp reveal', ['C'], () => fx('camp')]] : []),
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => ['Media', 'bg' + n, 'Media ' + n + ' to Preview', ['F' + n], () => bgs[n - 1] && bgPreview(bgs[n - 1].b)]),
+    ['Rundown', 'rdNext', 'Rundown: next to Preview', [], () => $('#rdNext').click()],
+    ['Rundown', 'rdGo', 'Rundown: Go', [], () => $('#rdGo').click()],
+    ['Show', 'checks', 'Run the checks (before the service)', [], () => { tab('checks'); drawChecks(); chkGo(); }],
+    ['Audio', 'muteAll', 'Mute / unmute all the app’s sound', ['M'], () => muteSet('all')],
+    ['Audio', 'muteMusic', 'Mute / unmute music', [], () => muteSet('music')],
+    ['Audio', 'muteVideo', 'Mute / unmute videos', [], () => muteSet('video')],
+    ['Audio', 'audPage', 'Open Audio', [], () => { tab('audio'); drawAudio(); }],
+    ['Cameras', 'camPick', 'The picked camera, full screen, to Preview', ['V'], () => camPick()],
+    ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => ['Cameras', 'cam' + n, 'Camera ' + n + ' full screen to Preview', [], () => { const c = picCams()[n - 1]; if (c) camFull(c.id, false); }]),
+    ...LAYS.filter(l => l[0] !== 'full').map(([k, t]) => ['Layouts', 'lay-' + k, t + ' to Preview', [], () => { CL.lay = k; camSave(); camPv(); }]),
+    ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => ['PTZ', 'ptzcam' + n, 'Pick PTZ Cam ' + n, [], () => { const c = ptzList().find(x => x.ptz.ctl === n); if (c) ptzPick(c.id); }]),
+    ...Array.from({ length: 16 }, (_, i) => i + 1).map(n => ['PTZ', 'ptzp' + n, 'Preset ' + n + ' (the picked PTZ camera)', [], () => ptzPreset(n)]),
+  ].map(([group, id, label, def, run]) => ({ group, id, label, def, run }));
+  const keysOf = (a, s) => { const k = ((s || APP.state).settings.keys || {})[a.id]; return Array.isArray(k) ? k : a.def; };
+  // the key pressed, as a name ("Ctrl+Shift+K"); the number row and the number pad are the same; letters by position
+  function keyName(e) {
+    let k = e.key;
+    if (/^Digit\d$/.test(e.code) || /^Numpad\d$/.test(e.code)) k = e.code.slice(-1);
+    else if (/^Key[A-Z]$/.test(e.code)) k = e.code.slice(3);
+    else if (k === ' ') k = 'Space';
+    else if (k.length === 1) k = k.toUpperCase();
+    if (['Control', 'Shift', 'Alt', 'Meta', 'OS'].includes(k)) return '';
+    return (e.ctrlKey || e.metaKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + k;
+  }
+  const KEYSHOW = { ArrowRight: '→', ArrowLeft: '←', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc', PageUp: 'PgUp', PageDown: 'PgDn' };
+  const keyShow = k => k.split('+').map(p => KEYSHOW[p] || p).join(' + ');
+  addEventListener('keydown', e => {
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) { if (e.key === 'Escape') t.blur(); return; }
+    if (document.querySelector('.swal2-container')) return;   // a question is open
+    const k = keyName(e); if (!k) return;
+    const a = KEYACT.find(x => keysOf(x).includes(k));
+    if (a) { e.preventDefault(); a.run(); }
+  });
+
+  // Settings › Shortcuts
+  const keySave = (id, list) => APP.change(s => {
+    s.settings.keys = s.settings.keys || {};
+    const a = KEYACT.find(x => x.id === id);
+    if (JSON.stringify(list) === JSON.stringify(a.def)) delete s.settings.keys[id]; else s.settings.keys[id] = list;
+  });
+  // press the new key; a key that another action uses moves here (after a yes)
+  async function keyRecord(a, old) {
+    let got = '';
+    const r = await Swal.fire({
+      title: (old ? 'Replace ' + keyShow(old) : 'A new key') + ' for “' + a.label + '”',
+      html: '<div class="keyrec"><span id="keyGot">Press a key…</span></div><p class="small text-body-secondary mt-2 mb-0">Letters, numbers, F1-F12, arrows, Space, Enter, Esc..., with Ctrl, Shift or Alt if you like.</p>',
+      showCancelButton: true, confirmButtonText: 'Use this key', allowEscapeKey: false, allowEnterKey: false,
+      didOpen: p => {
+        const ok = p.querySelector('.swal2-confirm'); ok.disabled = true;
+        p._kh = e => { const k = keyName(e); if (!k) return; e.preventDefault(); e.stopPropagation(); got = k; p.querySelector('#keyGot').innerHTML = '<kbd>' + esc(keyShow(k)) + '</kbd>'; ok.disabled = false; };
+        document.addEventListener('keydown', p._kh, true);
+      },
+      willClose: p => document.removeEventListener('keydown', p._kh, true),
+    });
+    if (!r.isConfirmed || !got || got === old) return;
+    const other = KEYACT.find(x => x !== a && keysOf(x).includes(got));
+    if (other && !(await ask(keyShow(got) + ' is used for “' + other.label + '”', 'Use it for “' + a.label + '” instead? “' + other.label + '” loses this key.', 'Use it here'))) return;
+    await APP.change(s => {
+      s.settings.keys = s.settings.keys || {};
+      const put = (x, list) => { if (JSON.stringify(list) === JSON.stringify(x.def)) delete s.settings.keys[x.id]; else s.settings.keys[x.id] = list; };
+      if (other) put(other, keysOf(other, s).filter(k => k !== got));
+      const cur = keysOf(a, s).filter(k => k !== got), i = old ? cur.indexOf(old) : -1;
+      if (i >= 0) cur[i] = got; else cur.push(got);
+      put(a, cur);
+    });
+  }
+  let keysDrawn = '';
+  function drawKeys(s) {
+    const key = JSON.stringify(s.settings.keys || {}); if (key === keysDrawn) return; keysDrawn = key;
+    keyHints(s);
+    const box = $('#keyList'); let h = '', g = '';
+    for (const a of KEYACT) {
+      if (a.group !== g) { g = a.group; h += `<div class="kg">${esc(g)}</div>`; }
+      const L = keysOf(a, s), changed = JSON.stringify(L) !== JSON.stringify(a.def);
+      h += `<div class="kr" data-id="${a.id}"><span class="kl">${esc(a.label)}${changed ? ' <i class="bi bi-dot text-warning" title="Changed"></i>' : ''}</span><span class="kk">`
+        + L.map(k => `<button class="kb" data-k="${esc(k)}" title="Click to replace"><kbd>${esc(keyShow(k))}</kbd><i class="bi bi-x" data-x="${esc(k)}" title="Remove this key"></i></button>`).join('')
+        + `<button class="btn btn-sm btn-link p-0 ms-1" data-add title="Add a key"><i class="bi bi-plus-circle"></i></button>`
+        + (changed ? `<button class="btn btn-sm btn-link p-0 ms-1 text-body-secondary" data-def title="Back to ${esc(a.def.map(keyShow).join(', ') || 'no key')}"><i class="bi bi-arrow-counterclockwise"></i></button>` : '')
+        + '</span></div>';
+    }
+    box.innerHTML = h;
+  }
+  $('#keyList').onclick = e => {
+    const row = e.target.closest('.kr'); if (!row) return;
+    const a = KEYACT.find(x => x.id === row.dataset.id);
+    const x = e.target.closest('[data-x]'); if (x) { e.stopPropagation(); return keySave(a.id, keysOf(a).filter(k => k !== x.dataset.x)); }
+    if (e.target.closest('[data-def]')) return keySave(a.id, a.def.slice());
+    if (e.target.closest('[data-add]')) return keyRecord(a, '');
+    const b = e.target.closest('.kb'); if (b) return keyRecord(a, b.dataset.k);
+  };
+  $('#keyReset').onclick = async () => { if (await ask('Back to the built-in keys?', 'Every shortcut goes back to how the app came.', 'Reset')) APP.change(s => { s.settings.keys = {}; }); };
+  // the tips and small labels on the buttons show the keys as they are set now
+  const KEYHINT = [['[data-tab=lyrics]', 'lyrics'], ['[data-tab=bible]', 'bible'], ['[data-tab=pres]', 'pres'], ['[data-tab=lt]', 'upnext'],
+    ['[data-tab=ticker]', 'ticker'], ['[data-tab=bg]', 'bg1', 'bg9'], ['#full', 'full', null, true], ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => [`.ov[data-i="${n - 1}"] .num`, 'ov' + n])];
+  const keyFirst = (id, s) => { const a = KEYACT.find(x => x.id === id); const k = a && keysOf(a, s)[0]; return k ? keyShow(k) : ''; };
+  function keyHints(s) {
+    for (const [sel, id, id2, parent] of KEYHINT) {
+      let el = document.querySelector(sel); if (!el) continue; if (parent) el = el.closest('[title]');
+      const k = keyFirst(id, s), k2 = id2 ? keyFirst(id2, s) : '', hint = k && k2 ? k + '-' + k2 : k;
+      el.title = el.title.replace(/ \([^()]*\)$/, '') + (hint ? ' (' + hint + ')' : '');
+    }
+    [['#take', 'take'], ['#words', 'words'], ['#clearMain', 'clear']].forEach(([sel, id]) => { const sm = document.querySelector(sel + ' small'); if (sm) sm.textContent = keyFirst(id, s); });
+  }
+  APP.onState(drawKeys);
 })();

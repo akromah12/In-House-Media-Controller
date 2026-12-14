@@ -104,6 +104,11 @@ fn read_req(r: &mut BufReader<TcpStream>) -> Option<Req> {
     Some(Req { method, path: decode(&raw), query, headers, len })
 }
 
+/// WebView2 (Windows): the cameras on the Cameras page open without a question popping up on the hall screen. Sound may
+/// play and be measured without a click first (the Audio meters, videos with sound). Every window of
+/// the app must be made with the same arguments (they share one WebView2), and these keep Tauri's own defaults.
+pub const WV_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required";
+
 fn body_json(r: &mut BufReader<TcpStream>, req: &Req, max: u64) -> Option<Value> {
     if req.len > max { return None; }
     let mut buf = vec![0u8; req.len as usize];
@@ -181,8 +186,25 @@ fn route(req: &Req, r: &mut BufReader<TcpStream>, o: &mut Out, ctx: &Ctx) -> std
         "/__pres/open" if post => { open_folder(&ctx.pres); o.json(&json!({ "ok": true })) }
         p if p.starts_with("/__slide/") => static_file(req, o, &ctx.pres, &p[9..]),
         // Share: the read-only words feed for the livestream app on another computer (share.rs)
+        // Cameras › Multiview: every camera in a window of its own, to drag onto any monitor
+        "/__multiview" if post => {
+            if let Some(w) = ctx.app.get_webview_window("multiview") { let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus(); return o.json(&json!({ "ok": true })); }
+            let u = format!("http://127.0.0.1:{}/multiview.html", ctx.port);
+            let ok = match u.parse() {
+                Ok(u) => tauri::WebviewWindowBuilder::new(&ctx.app, "multiview", tauri::WebviewUrl::External(u)).title("Multiview").inner_size(1280.0, 760.0).additional_browser_args(WV_ARGS).build().is_ok(),
+                Err(_) => false,
+            };
+            o.json(&json!({ "ok": ok }))
+        }
+        // PTZ cameras: one command at a time, sent from this computer to a camera on the local network (ptz.rs)
+        "/__ptz" if post => {
+            let b = body_json(r, req, 4096).map(|v| v.to_string()).unwrap_or_default();
+            match crate::ptz::send(&b) { Ok(()) => o.json(&json!({ "ok": true })), Err(e) => o.json(&json!({ "error": e })) }
+        }
         "/__share" if post => { crate::share::set(&ctx.conf, req.q("on") == "1"); let v = crate::share::info(&ctx.conf, ctx.port); o.json(&v) }
         "/__share" => { let v = crate::share::info(&ctx.conf, ctx.port); o.json(&v) }
+        "/__netscreen" => { let v = json!({ "port": ctx.port + 10, "addresses": crate::share::addresses() }); o.json(&v) }
+        "/__cast" if post => { open_cast(); o.json(&json!({ "ok": true })) }
         "/__media" => { let v = media_list(&ctx.media); o.json(&v) }
         "/__media/open" if post => { let s = req.q("sub"); open_folder(&if MEDIA_DIRS.contains(&s.as_str()) { ctx.media.join(&s) } else { ctx.media.clone() }); o.json(&json!({ "ok": true })) }
         "/__media/add" if post => { let v = media_add(&ctx.media, &req.q("to")); o.json(&v) }
@@ -250,7 +272,7 @@ fn place_extras(ctx: &Ctx) {
                 let url = format!("http://127.0.0.1:{}/output.html?screen={}", ctx.port, id);
                 let Ok(u) = url.parse() else { continue };
                 let title = format!("Screen: {}", sc["label"].as_str().unwrap_or(id.as_str()));
-                match tauri::WebviewWindowBuilder::new(&ctx.app, label.as_str(), tauri::WebviewUrl::External(u)).title(title).decorations(false).visible(false).build() {
+                match tauri::WebviewWindowBuilder::new(&ctx.app, label.as_str(), tauri::WebviewUrl::External(u)).title(title).decorations(false).visible(false).additional_browser_args(WV_ARGS).build() {
                     Ok(w) => w,
                     Err(_) => continue,
                 }
@@ -414,6 +436,11 @@ fn media_add(dir: &Path, to: &str) -> Value {
         if fs::copy(&p, &q).is_ok() { added.push(format!("{}/{}", sub, q.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default())); }
     }
     json!({ "ok": true, "added": added })
+}
+/// the computer's own panel for wireless displays (Windows: Connect / Cast, Win+K; Mac: Displays, with AirPlay)
+fn open_cast() {
+    if cfg!(windows) { let _ = std::process::Command::new("explorer").arg("ms-settings-connectabledevices:devicediscovery").spawn(); }
+    else if cfg!(target_os = "macos") { let _ = std::process::Command::new("open").arg("x-apple.systempreferences:com.apple.preference.displays").spawn(); }
 }
 fn open_folder(p: &Path) {
     let _ = fs::create_dir_all(p);

@@ -54,7 +54,8 @@
     [A.state.program.ov, A.state.program.ovLast, A.state.preview.ov].forEach(a => { if (Array.isArray(a)) while (a.length < 8) a.push(null); });   // older setups had 4 overlays
     subs.forEach(f => { try { f(A.state); } catch (e) { console.error(e); } });
   }
-  A.onState = fn => { subs.push(fn); if (A.rev >= 0) fn(A.state); };
+  // a page part that fails to draw is logged, and the rest of the page still loads
+  A.onState = fn => { subs.push(fn); if (A.rev >= 0) try { fn(A.state); } catch (e) { console.error(e); } };
   // change the state: fn edits a copy, which is sent to the server (every page, this one too, gets it back)
   A.change = async fn => {
     const old = A.state.program, before = JSON.stringify(old), s = clone(A.state); fn(s);
@@ -68,6 +69,34 @@
     } else if (s.held && Object.keys(s.held).length && JSON.stringify(s.program) !== before) s.held = {};
     A.state = s; subs.forEach(f => { try { f(s); } catch (e) { console.error(e); } });
     await fetch('/__state', { method: 'POST', headers: { 'X-App': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(s) }).catch(() => {});
+  };
+  // a camera of the Cameras page (settings.cams: { id, name, dev, label }): opened once per page and shared; found by its
+  // device id, or by its name when the id changed (another USB port)
+  const camS = {};
+  A.camStream = c => {
+    if (!navigator.mediaDevices || !c || !c.dev && !c.label) return Promise.reject(new Error('no camera'));
+    const k = c.id + '|' + (c.dev || '');
+    if (!camS[k]) camS[k] = (async () => {
+      const devs = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+      const d = devs.find(x => x.kind === 'videoinput' && x.deviceId === c.dev) || devs.find(x => x.kind === 'videoinput' && x.label && x.label === c.label);
+      const v = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } };
+      if (d) v.deviceId = { exact: d.deviceId }; else if (c.dev) v.deviceId = c.dev;
+      return navigator.mediaDevices.getUserMedia({ video: v, audio: false });
+    })().catch(e => { delete camS[k]; throw e; });
+    return camS[k];
+  };
+  // Multiview (Cameras › Multiview and its window): the grid picked, or Automatic (by how many cameras there are).
+  // "1 big + 5": the camera on the hall screen is the big one. Fixed grids keep their empty boxes.
+  A.MVGRIDS = [['auto', 'Automatic'], ['1x2', '2 side by side'], ['2x2', '2 × 2'], ['3x3', '3 × 3'], ['4x4', '4 × 4'], ['big', '1 big + 5']];
+  A.mvPlan = (C, s) => {
+    const g = (s.settings.mv && s.settings.mv.grid) || 'auto', pad = (L, m) => L.slice(0, m).concat(Array(Math.max(0, m - L.length)).fill(null));
+    let L = C.slice();
+    if (g === 'big') { const P = s.program.main, live = P && P.type === 'cam' && (P.cams || [])[0], i = L.findIndex(c => c.id === live); if (i > 0) L.unshift(L.splice(i, 1)[0]); return { g, cols: 3, rows: 3, big: true, list: pad(L, 6) }; }
+    if (g === '1x2') return { g, cols: 2, rows: 1, list: pad(L, 2) };
+    const k = { '2x2': 2, '3x3': 3, '4x4': 4 }[g];
+    if (k) return { g, cols: k, rows: k, list: pad(L, k * k) };
+    const c = L.length <= 1 ? 1 : L.length <= 4 ? 2 : L.length <= 9 ? 3 : 4;
+    return { g: 'auto', cols: c, rows: Math.max(1, Math.ceil(L.length / c)), list: L };
   };
   A.post = (url, body) => fetch(url, { method: 'POST', headers: { 'X-App': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then(r => r.json()).catch(() => ({}));
   A.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

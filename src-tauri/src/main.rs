@@ -5,7 +5,9 @@
 // The church (name, colours, graphics) comes from brand/ in the app's resources, made by scripts/use-brand.sh.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod netscreen;
 mod server;
+mod ptz;
 mod share;
 mod slides;
 mod songs;
@@ -35,13 +37,14 @@ fn main() {
             if let Some(docs) = media.parent() { songs::seed_hymns(&res.join("hymns"), docs, &conf); }
             // Share (off until the operator turns it on): the read-only words feed for the livestream app, see share.rs
             { let (c, p) = (conf.clone(), port); std::thread::spawn(move || share::run(c, p)); }
+            { let (c, p) = (conf.clone(), port); std::thread::spawn(move || netscreen::run(c, p)); }
             let ctx = Arc::new(server::Ctx { web: res.join("web"), brand: res.join("brand"), conf, media, pres, songs, port, app: app.handle().clone() });
             server::start(ctx.clone())?;
             let base = format!("http://127.0.0.1:{}", port);
             WebviewWindowBuilder::new(app, "control", WebviewUrl::External(format!("{}/control.html", base).parse().unwrap()))
-                .title(name.clone()).inner_size(1440.0, 900.0).min_inner_size(1100.0, 700.0).build()?;
+                .title(name.clone()).inner_size(1440.0, 900.0).min_inner_size(1100.0, 700.0).additional_browser_args(server::WV_ARGS).build()?;
             WebviewWindowBuilder::new(app, "output", WebviewUrl::External(format!("{}/output.html", base).parse().unwrap()))
-                .title(format!("{} - Output", name)).inner_size(960.0, 540.0).decorations(false).visible(false).build()?;
+                .title(format!("{} - Output", name)).inner_size(960.0, 540.0).decorations(false).visible(false).additional_browser_args(server::WV_ARGS).build()?;
             // puts the Output on its display, and again whenever a display is plugged in or taken away
             std::thread::spawn(move || server::watch_displays(ctx));
             Ok(())

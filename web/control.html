@@ -15,19 +15,27 @@
 <!-- sidebar: the sections -->
 <nav class="side" id="tabs">
   <div class="side-logo"><img id="logo" alt=""></div>
+  <button data-tab="dash" title="Dashboard: every input at a glance"><i class="bi bi-grid-1x2"></i><span>Dashboard</span></button>
+  <button data-tab="checks" title="Checks: everything checked before the program or service"><i class="bi bi-clipboard-check"></i><span>Checks</span></button>
   <button data-tab="rundown" title="Program rundown"><i class="bi bi-list-ol"></i><span>Rundown</span></button>
   <button data-tab="lyrics" title="Lyrics (L)"><i class="bi bi-music-note-beamed"></i><span>Lyrics</span></button>
   <button data-tab="bible" title="Bible (B)"><i class="bi bi-book"></i><span>Bible</span></button>
   <button data-tab="pres" title="Presentations (P)"><i class="bi bi-easel2"></i><span>Slides</span></button>
+  <div class="side-grp" id="camGrp">
+    <button data-tab="cams" title="Cameras (V)"><i class="bi bi-camera-video"></i><span>Cameras</span><b class="fold" title="Show / hide Multiview and PTZ"><i class="bi bi-chevron-down"></i></b></button>
+    <button data-tab="mview" class="sub" title="Every camera at once; opens on another screen too"><i class="bi bi-grid"></i><span>Multiview</span></button>
+    <button data-tab="ptz" class="sub" title="Move and zoom PTZ cameras"><i class="bi bi-joystick"></i><span>PTZ</span></button>
+  </div>
+  <button data-tab="layouts" title="Layouts: cameras with slides / words, picture in picture, two cameras, multiview"><i class="bi bi-columns-gap"></i><span>Layouts</span></button>
   <button data-tab="announce" title="Announcement"><i class="bi bi-megaphone"></i><span>Announce</span></button>
   <button data-tab="graphics" title="Welcome, Offering, Countdown, After service and the church's other full-screen graphics"><i class="bi bi-window-fullscreen"></i><span>Graphics</span></button>
   <button data-tab="lt" title="Lower third (N)"><i class="bi bi-person-badge"></i><span>Lower third</span></button>
   <button data-tab="ticker" title="Ticker (T)"><i class="bi bi-newspaper"></i><span>Ticker</span></button>
   <button data-tab="anim" title="Logos and animations"><i class="bi bi-stars"></i><span>Logos</span></button>
-  <button data-tab="bg" title="Backgrounds (1-9)"><i class="bi bi-image"></i><span>Backgrounds</span></button>
+  <button data-tab="bg" title="Media: photos, backgrounds, videos (F1-F9)"><i class="bi bi-images"></i><span>Media</span></button>
   <button data-tab="video" title="Videos"><i class="bi bi-film"></i><span>Videos</span></button>
   <button data-tab="music" title="Music"><i class="bi bi-music-note-list"></i><span>Music</span></button>
-  <button data-tab="design" title="Your own lyrics / Bible designs"><i class="bi bi-palette"></i><span>Designs</span></button>
+  <button data-tab="audio" title="Audio: sound levels, mute, and a warning when there is no sound"><i class="bi bi-soundwave"></i><span>Audio</span></button>
   <div class="side-gap"></div>
   <button data-tab="screens" title="The displays connected to this computer: which ones show the service"><i class="bi bi-display"></i><span>Screens</span></button>
   <button data-tab="settings" title="Settings"><i class="bi bi-gear"></i><span>Settings</span></button>
@@ -42,6 +50,8 @@
       <span class="dot-pill" id="bsPill" title="BibleShow's Data output"><i></i>BibleShow</span>
     </div>
     <div class="outset">
+      <span class="audchip" id="audChip" style="display:none" title="Sound levels (Audio): red when a watched input has no sound"></span>
+      <span class="mutechip" id="muteChip" style="display:none" title="The app's sound to the hall is muted (Audio)"></span>
       <div class="input-group input-group-sm">
         <span class="input-group-text"><i class="bi bi-display"></i></span>
         <select id="display" class="form-select form-select-sm"></select>
@@ -76,6 +86,24 @@
 
   <!-- the section -->
   <main class="panel">
+    <div class="tab" id="t-dash">
+      <div class="dash" id="dashGrid"></div>
+      <p class="hint mt-2">Each card shows what that input has on the hall screen (red), in Preview (green), or ready to go. <i class="bi bi-eye"></i> puts it in Preview, <b>Out</b> sends it to the hall screen, <i class="bi bi-eye-slash"></i> takes it off. The number is the overlay it uses (pick another below it); <i class="bi bi-gear"></i> opens its page.</p>
+    </div>
+
+    <div class="tab" id="t-checks">
+      <div class="d-flex align-items-center gap-2 mb-3 flex-wrap"><h6 class="m-0">Before the program or service</h6><div class="chksum" id="chkSum"></div>
+        <button class="btn btn-primary ms-auto" id="chkRun"><i class="bi bi-play-circle"></i> Run the checks</button></div>
+      <div class="row g-3">
+        <div class="col-xl-8"><div id="chkList"></div></div>
+        <div class="col-xl-4">
+          <section class="setsec"><header><i class="bi bi-list-check"></i><div><h6>Your own list</h6><p>What the app cannot see. Tick each one.</p></div><button class="btn btn-sm btn-outline-primary ms-auto" id="chkAdd"><i class="bi bi-plus-lg"></i></button></header>
+            <div id="chkManual"></div>
+            <button class="btn btn-sm btn-link px-0 mt-1" id="chkUntick">Untick all (for the next service)</button></section>
+        </div>
+      </div>
+    </div>
+
     <div class="tab" id="t-rundown">
       <div class="toolbar">
         <button class="btn btn-primary" id="rdNext" title="The next cue to Preview"><i class="bi bi-skip-forward-fill"></i> Next to Preview</button>
@@ -175,6 +203,39 @@
         <label class="d-block mt-2">Text <textarea id="biText" rows="3" class="form-control form-control-sm" placeholder="For God so loved the world..."></textarea></label>
         <button class="btn btn-sm btn-outline-secondary mt-2" id="biTyped">Verse to Preview</button>
       </details>
+    </div>
+
+    <div class="tab" id="t-cams">
+      <div class="pob" data-sec="cams"></div>
+      <div class="d-flex align-items-center gap-2 mb-2"><h6 class="m-0">Your cameras</h6><span class="hint m-0">Click one to pick it: <b>Out</b> above sends it full screen (<b>V</b> puts it in Preview).</span><button id="camAdd" class="btn btn-sm btn-outline-primary ms-auto"><i class="bi bi-plus-lg"></i> Add a camera</button></div>
+      <div id="camList"></div>
+    </div>
+
+    <div class="tab" id="t-layouts">
+      <div class="pob" data-sec="layouts"></div>
+      <div class="d-flex align-items-center gap-2 mb-2"><h6 class="m-0">Layout</h6><span class="hint m-0">Picking a layout puts it in Preview; <b>Out</b> (or Take) sends it to the hall screen.</span></div>
+      <div id="camLays" class="d-flex flex-wrap gap-2"></div>
+      <div id="camSlots" class="d-flex flex-wrap gap-2 mt-2"></div>
+      <div id="camWithBox" class="flex-wrap gap-2 mt-2 align-items-center">
+        <label class="input-group input-group-sm w-auto"><span class="input-group-text">With</span><select id="camWith" class="form-select form-select-sm"><option value="program">what is on the hall screen now</option><option value="preview">what is in Preview</option><option value="none">the background only</option></select></label>
+        <span id="camPipBox" class="gap-2"><label class="input-group input-group-sm w-auto"><span class="input-group-text">Corner</span><select id="camPos" class="form-select form-select-sm"><option value="br">Bottom right</option><option value="bl">Bottom left</option><option value="tr">Top right</option><option value="tl">Top left</option></select></label>
+        <label class="input-group input-group-sm w-auto"><span class="input-group-text">Size</span><select id="camSize" class="form-select form-select-sm"><option value="22">Small</option><option value="30">Medium</option><option value="40">Large</option></select></label></span>
+      </div>
+      <p class="hint mt-2">Picture in picture and Camera + slides / words show the camera with the slide, song or verse that is up.</p>
+    </div>
+
+    <div class="tab" id="t-mview">
+      <div class="d-flex align-items-center gap-2 mb-2"><h6 class="m-0">Multiview</h6><span class="hint m-0">Every camera live. Click one to pick it (layouts, PTZ); double-click sends it out full screen.</span>
+        <label class="input-group input-group-sm w-auto ms-auto"><span class="input-group-text">Grid</span><select id="mvGridSel" class="form-select form-select-sm" title="How the cameras are laid out (here and in the Multiview window)"></select></label>
+        <button id="mvPop" class="btn btn-sm btn-outline-primary" title="A window with every camera, to drag onto another monitor"><i class="bi bi-box-arrow-up-right"></i> Open on another screen</button></div>
+      <div id="camMulti" class="cammulti"></div>
+    </div>
+
+    <div class="tab" id="t-ptz">
+      <div class="d-flex align-items-center gap-2 mb-2"><h6 class="m-0">PTZ</h6><span class="hint m-0">Like your camera controller: pick Cam 1, Cam 2…, hold an arrow or zoom, press a preset (Save, then a preset, keeps the position). Keys: arrows, + / −, H home, 1–9 presets, S save, Shift + 1–9 Cam 1–9, [ ] previous / next camera.</span></div>
+      <div id="ptzCams" class="d-flex flex-wrap gap-2 mb-3"></div>
+      <div class="row g-3"><div class="col-auto"><h6>Move <small id="ptzName" class="text-body-secondary"></small></h6><div id="ptzBox"></div></div>
+        <div class="col"><div class="ptzlive"><video muted autoplay playsinline></video></div></div></div>
     </div>
 
     <div class="tab" id="t-pres">
@@ -309,13 +370,9 @@
         <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="vidSound"><label class="form-check-label" for="vidSound">Videos with sound</label></div>
         <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="vidOnce"><label class="form-check-label" for="vidOnce">Videos play once</label></div>
       </div>
-      <h6>Hall Media <span class="text-body-secondary small">your own pictures and videos</span>
-        <button class="btn btn-sm btn-link" data-add="Backgrounds"><i class="bi bi-plus-lg"></i> Add files</button><button class="btn btn-sm btn-link" id="openMedia"><i class="bi bi-folder2-open"></i> Open folder</button><button class="btn btn-sm btn-link" id="refreshMedia"><i class="bi bi-arrow-clockwise"></i> Refresh</button></h6>
-      <div class="tiles" id="mediaTiles"></div>
-      <h6>Moving backgrounds</h6>
-      <div class="tiles" id="motionTiles"></div>
-      <h6>Backgrounds</h6>
-      <div class="tiles" id="stillTiles"></div>
+      <div class="mdbar" id="mdBar"></div>
+      <div id="mdSecs"></div>
+      <p class="hint mt-2">Your own files are kept in the Hall Media folder, one folder per section (Photos, Backgrounds, Videos). <button class="btn btn-sm btn-link p-0" id="openMedia"><i class="bi bi-folder2-open"></i> Open folder</button> · <button class="btn btn-sm btn-link p-0" id="refreshMedia"><i class="bi bi-arrow-clockwise"></i> Refresh</button></p>
     </div>
 
     <div class="tab" id="t-video">
@@ -377,86 +434,137 @@
       <p class="hint">Click a song to get it ready (Preview), then <b>Out</b> or <kbd>Enter</kbd> plays it. <b>Hide</b> fades it out. Music plays through this computer's sound (the hall's speakers when they are connected to it).</p>
     </div>
 
-    <div class="tab" id="t-design">
-      <div class="toolbar">
-        <label>Design <select id="dsKey" class="form-select form-select-sm"><option value="lyrics-fs">Lyrics, full screen</option><option value="lyrics-lt">Lyrics, lower third</option><option value="bible-fs">Bible, full screen</option><option value="bible-lt">Bible, lower third</option></select></label>
-        <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="dsOn"><label class="form-check-label" for="dsOn">Use my design on the hall screen (off: the church's graphic)</label></div>
-        <button class="btn btn-sm btn-outline-secondary ms-auto" id="dsReset"><i class="bi bi-arrow-counterclockwise"></i> Start again</button>
-      </div>
-      <div class="design">
-        <div>
-          <div class="dsview"><iframe id="dsFrame" scrolling="no" title="Design"></iframe></div>
-          <p class="hint">Drag a text to move it; drag its yellow corner to size its box. A long text gets smaller by itself to fit its box.</p>
+    <div class="tab" id="t-audio">
+      <section class="setsec">
+        <header><i class="bi bi-volume-up"></i><div><h6>The app's sound to the hall</h6><p>Music and videos played by this app. Mute them all at once, or one by one.</p></div></header>
+        <div class="d-flex flex-wrap gap-2">
+          <button class="btn btn-outline-secondary mutebig" id="muteAll" title="Mute / unmute everything (M)"><i class="bi bi-volume-up"></i> Mute all</button>
+          <button class="btn btn-outline-secondary" id="muteMusic"><i class="bi bi-volume-up"></i> Music</button>
+          <button class="btn btn-outline-secondary" id="muteVideo"><i class="bi bi-volume-up"></i> Videos</button>
         </div>
-        <div class="dsside">
-          <h6>Background</h6>
-          <label>Picture or video <select id="dsBg" class="form-select form-select-sm"></select></label>
-          <label>Fit <select id="dsFit" class="form-select form-select-sm"><option value="cover">Crop to fill</option><option value="contain">Whole picture</option><option value="fill">Stretch</option></select></label>
-          <div class="grid2">
-            <label>Left / right <input type="range" class="form-range" id="dsX" min="0" max="100"></label>
-            <label>Up / down <input type="range" class="form-range" id="dsY" min="0" max="100"></label>
-            <label>Zoom <input type="range" class="form-range" id="dsZoom" min="100" max="300"></label>
-            <label>Colour over it <span class="d-flex gap-2 align-items-center"><input type="color" class="form-control form-control-color form-control-sm" id="dsColor"><input type="range" class="form-range" id="dsDim" min="0" max="100" title="How strong"></span></label>
-          </div>
-          <div class="grid2" id="dsLt">
-            <label>Lower third height <input type="range" class="form-range" id="dsH" min="12" max="60"></label>
-            <label>From the bottom <input type="range" class="form-range" id="dsBottom" min="0" max="40"></label>
-          </div>
-          <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="dsShadow"><label class="form-check-label" for="dsShadow">Shadow under the texts</label></div>
-          <p class="hint">Your own pictures and videos: Backgrounds › Hall Media › Open folder, then Refresh.</p>
-          <h6 class="mt-2">Text</h6>
-          <select id="dsEl" class="form-select form-select-sm"></select>
-          <div class="form-check form-switch mt-1"><input class="form-check-input" type="checkbox" id="dsShow"><label class="form-check-label" for="dsShow">Show it</label></div>
-          <label id="dsTextL">Its words <input id="dsText" class="form-control form-control-sm" placeholder="ANZGAC Camp Meeting 2026"></label>
-          <div class="grid2">
-            <label>Font <select id="dsFont" class="form-select form-select-sm"></select></label>
-            <label>Size <input type="number" class="form-control form-control-sm" id="dsSize" min="10" max="240" step="2"></label>
-            <label>Colour <input type="color" class="form-control form-control-color form-control-sm" id="dsFg"></label>
-            <label>Line up <select id="dsAlign" class="form-select form-select-sm"><option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option></select></label>
-          </div>
-          <div class="btn-group btn-group-sm mt-2" role="group">
-            <input type="checkbox" class="btn-check" id="dsBold"><label class="btn btn-outline-secondary" for="dsBold" title="Bold"><i class="bi bi-type-bold"></i></label>
-            <input type="checkbox" class="btn-check" id="dsItalic"><label class="btn btn-outline-secondary" for="dsItalic" title="Italic"><i class="bi bi-type-italic"></i></label>
-            <input type="checkbox" class="btn-check" id="dsUpper"><label class="btn btn-outline-secondary" for="dsUpper" title="Capitals">AA</label>
-          </div>
+      </section>
+      <section class="setsec">
+        <header><i class="bi bi-soundwave"></i><div><h6>Sound coming in</h6><p>A meter for each input, and a warning on every page when one that is watched has no sound.</p></div><button class="btn btn-sm btn-outline-primary ms-auto" id="audAdd"><i class="bi bi-plus-lg"></i> Add an audio input</button></header>
+        <div class="d-flex flex-wrap gap-2 mb-3">
+          <label class="input-group input-group-sm w-auto"><span class="input-group-text">No sound means quieter than</span><select id="audQuiet" class="form-select form-select-sm"><option value="-60">-60 dB (almost nothing)</option><option value="-50">-50 dB (very quiet)</option><option value="-40">-40 dB (quiet)</option><option value="-30">-30 dB (soft)</option></select></label>
+          <label class="input-group input-group-sm w-auto"><span class="input-group-text">for</span><input id="audSec" type="number" min="2" max="600" class="form-control form-control-sm" style="width:70px"><span class="input-group-text">seconds</span></label>
+          <label class="input-group input-group-sm w-auto"><span class="input-group-text"><i class="bi bi-headphones"></i>&nbsp;Listen on</span><select id="audOut" class="form-select form-select-sm"></select></label>
         </div>
-      </div>
+        <div id="audList"></div>
+        <p class="hint mt-2 mb-0">The line on each meter is where "no sound" starts. Turn <b>Watch</b> off for an input that is quiet on purpose (a spare mic). <i class="bi bi-headphones"></i> plays the input on the <b>Listen on</b> output: pick headphones, not the hall speakers.</p>
+      </section>
+      <section class="setsec">
+        <header><i class="bi bi-usb-symbol"></i><div><h6>Sound devices on this computer</h6><p>Every sound input found: USB audio interfaces and mixers, line in, microphones, capture cards, virtual and network audio. <b>Test</b> shows if the sound comes in there.</p></div><button class="btn btn-sm btn-outline-secondary ms-auto" id="audDevRef"><i class="bi bi-arrow-clockwise"></i> Refresh</button></header>
+        <div id="audDevs"></div>
+      </section>
     </div>
 
     <div class="tab" id="t-screens">
+      <div class="toolbar"><button class="btn btn-sm btn-primary" id="scrAdd"><i class="bi bi-plus-lg"></i> Add a screen</button><span class="hint m-0">a TV on a cable, wireless HDMI, Apple TV, a smart TV, a tablet, a Chromecast...</span></div>
       <h6>Displays connected to this computer</h6>
       <div class="scr-list" id="scrList"></div>
+      <div id="netWrap" style="display:none"><h6 class="mt-3">Network screens <span class="text-body-secondary small">open the address in the screen's web browser</span></h6><div class="scr-list" id="netList"></div></div>
       <p class="hint mt-2">Screen 1 is the main hall screen (choose its display at the top right). Switch on any other display to use it as another hall screen, and give it a name (Side TV, Lobby, Stage monitor...). Every screen shows the same, unless a rundown cue is set to some screens only (the <i class="bi bi-display"></i> button on the cue): the others then stay on what they showed.</p>
     </div>
 
     <div class="tab" id="t-settings">
-      <h6>The church: name, logo and colours</h6>
-      <div id="churchBox"></div>
-      <h6 class="mt-3">Lyrics and Bible programs</h6>
-      <div class="grid2">
-        <label>LyricDisplay address <input id="setLd" class="form-control form-control-sm" placeholder="127.0.0.1:4000"></label>
-        <label>BibleShow Output folder <input id="setBs" class="form-control form-control-sm" placeholder="C:\BibleShow5\Output"></label>
-      </div>
-      <p class="hint">BibleShow: turn on its Data output (Settings › Output › Data). LyricDisplay must run on this computer.</p>
-      <h6 class="mt-3">Song library <button class="btn btn-sm btn-link" id="libAdd"><i class="bi bi-folder-plus"></i> Add a folder</button></h6>
-      <p class="hint">Folders of song files (.txt / .lrc) the app uses where they are, without copying: for example your hymn folders (SDAH English, English + Twi, Twi). LyricDisplay's folders are added by themselves the first time. Songs you make here go in the app's own folder (My songs).</p>
-      <div class="list" id="libList"></div>
-      <h6 class="mt-3">The church's lyrics screen</h6>
-      <div class="grid2">
-        <label>Footer, left <input id="footL" class="form-control form-control-sm" placeholder="as in the graphic   (- = none)"></label>
-        <label>Footer, right <input id="footR" class="form-control form-control-sm" placeholder="as in the graphic   (- = none)"></label>
-      </div>
-      <div class="form-check form-switch mt-2"><input class="form-check-input" type="checkbox" id="ownBg"><label class="form-check-label" for="ownBg">Words and verses keep their own background (off: your hall background shows behind them)</label></div>
-      <h6 class="mt-3" id="share">Share with the livestream (vMix / OBS on another computer)</h6>
-      <div class="toolbar"><button class="btn btn-sm btn-primary" id="shareOn">Share</button> <span class="hint m-0" id="shareState"></span></div>
-      <div id="shareBox" class="sharebox" style="display:none"></div>
-      <p class="hint">Share lets the livestream app read the lyrics and the Bible verse from this computer. It is read only: nothing on this computer can be changed through it. The first time, Windows may ask whether the app may use the network: choose <b>Private networks</b> and Allow. All computers must be on the same network.</p>
-      <h6 class="mt-3">Keys</h6>
-      <div class="keys">
-        <span><kbd>Enter</kbd> Take</span><span><kbd>Space</kbd> words</span><span><kbd>Esc</kbd> clear</span><span><kbd>L</kbd> lyrics</span><span><kbd>B</kbd> Bible</span>
-        <span><kbd>P</kbd> slides</span><span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> next / back</span><span><kbd>A</kbd> last of L/B</span><span><kbd>1</kbd>-<kbd>9</kbd> background</span><span><kbd>0</kbd> black</span>
-        <span><kbd>F1</kbd>-<kbd>F8</kbd> overlay 1-8 in / out</span><span><kbd>T</kbd> ticker</span><span><kbd>N</kbd> Up Next</span><span><kbd>O</kbd> opener</span><span class="camp"><kbd>C</kbd> camp</span><span><kbd>R</kbd> spin</span><span><kbd>S</kbd> wipe on/off</span><span><kbd>F</kbd> full screen</span>
-      </div>
+      <nav class="setnav" id="setNav">
+        <a href="#set-church"><i class="bi bi-house-heart"></i> The church</a>
+        <a href="#set-sources"><i class="bi bi-plug"></i> Lyrics and Bible</a>
+        <a href="#set-songs"><i class="bi bi-folder2-open"></i> Song library</a>
+        <a href="#set-screen"><i class="bi bi-display"></i> Lyrics screen</a>
+        <a href="#designs"><i class="bi bi-palette"></i> Designs</a>
+        <a href="#set-keys"><i class="bi bi-keyboard"></i> Shortcuts</a>
+        <a href="#share"><i class="bi bi-broadcast"></i> Share</a>
+      </nav>
+
+      <section class="setsec" id="set-church">
+        <header><i class="bi bi-house-heart"></i><div><h6>The church</h6><p>Name, logo and colours used on the screens and in the app.</p></div></header>
+        <div id="churchBox"></div>
+      </section>
+
+      <section class="setsec" id="set-sources">
+        <header><i class="bi bi-plug"></i><div><h6>Lyrics and Bible programs</h6><p>Where LyricDisplay and BibleShow are, when you follow them.</p></div></header>
+        <div class="grid2">
+          <label>LyricDisplay address <input id="setLd" class="form-control form-control-sm" placeholder="127.0.0.1:4000"></label>
+          <label>BibleShow Output folder <input id="setBs" class="form-control form-control-sm" placeholder="C:\BibleShow5\Output"></label>
+        </div>
+        <p class="hint mb-0">BibleShow: turn on its Data output (Settings › Output › Data). LyricDisplay must run on this computer.</p>
+      </section>
+
+      <section class="setsec" id="set-songs">
+        <header><i class="bi bi-folder2-open"></i><div><h6>Song library</h6><p>Folders of song files the app reads where they are.</p></div><button class="btn btn-sm btn-outline-primary ms-auto" id="libAdd"><i class="bi bi-folder-plus"></i> Add a folder</button></header>
+        <p class="hint">Song files (.txt / .lrc) are used where they are, without copying: for example your hymn folders (SDAH English, English + Twi, Twi). LyricDisplay's folders are added by themselves the first time. Songs you make here go in the app's own folder (My songs).</p>
+        <div class="list" id="libList"></div>
+      </section>
+
+      <section class="setsec" id="set-screen">
+        <header><i class="bi bi-display"></i><div><h6>The church's lyrics screen</h6><p>The footer words, and what shows behind the words.</p></div></header>
+        <div class="grid2">
+          <label>Footer, left <input id="footL" class="form-control form-control-sm" placeholder="as in the graphic   (- = none)"></label>
+          <label>Footer, right <input id="footR" class="form-control form-control-sm" placeholder="as in the graphic   (- = none)"></label>
+        </div>
+        <div class="form-check form-switch mt-2 mb-0"><input class="form-check-input" type="checkbox" id="ownBg"><label class="form-check-label" for="ownBg">Words and verses keep their own background (off: your hall background shows behind them)</label></div>
+      </section>
+
+      <section class="setsec" id="designs">
+        <header><i class="bi bi-palette"></i><div><h6>Designs</h6><p>Your own look for lyrics and Bible verses, instead of the church's graphic.</p></div></header>
+          <div class="toolbar">
+            <label>Design <select id="dsKey" class="form-select form-select-sm"><option value="lyrics-fs">Lyrics, full screen</option><option value="lyrics-lt">Lyrics, lower third</option><option value="bible-fs">Bible, full screen</option><option value="bible-lt">Bible, lower third</option></select></label>
+            <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="dsOn"><label class="form-check-label" for="dsOn">Use my design on the hall screen (off: the church's graphic)</label></div>
+            <button class="btn btn-sm btn-outline-secondary ms-auto" id="dsReset"><i class="bi bi-arrow-counterclockwise"></i> Start again</button>
+          </div>
+          <div class="design">
+            <div>
+              <div class="dsview"><iframe id="dsFrame" scrolling="no" title="Design"></iframe></div>
+              <p class="hint">Drag a text to move it; drag its yellow corner to size its box. A long text gets smaller by itself to fit its box.</p>
+            </div>
+            <div class="dsside">
+              <h6>Background</h6>
+              <label>Picture or video <select id="dsBg" class="form-select form-select-sm"></select></label>
+              <label>Fit <select id="dsFit" class="form-select form-select-sm"><option value="cover">Crop to fill</option><option value="contain">Whole picture</option><option value="fill">Stretch</option></select></label>
+              <div class="grid2">
+                <label>Left / right <input type="range" class="form-range" id="dsX" min="0" max="100"></label>
+                <label>Up / down <input type="range" class="form-range" id="dsY" min="0" max="100"></label>
+                <label>Zoom <input type="range" class="form-range" id="dsZoom" min="100" max="300"></label>
+                <label>Colour over it <span class="d-flex gap-2 align-items-center"><input type="color" class="form-control form-control-color form-control-sm" id="dsColor"><input type="range" class="form-range" id="dsDim" min="0" max="100" title="How strong"></span></label>
+              </div>
+              <div class="grid2" id="dsLt">
+                <label>Lower third height <input type="range" class="form-range" id="dsH" min="12" max="60"></label>
+                <label>From the bottom <input type="range" class="form-range" id="dsBottom" min="0" max="40"></label>
+              </div>
+              <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="dsShadow"><label class="form-check-label" for="dsShadow">Shadow under the texts</label></div>
+              <p class="hint">Your own pictures and videos: Media › Open folder, then Refresh.</p>
+              <h6 class="mt-2">Text</h6>
+              <select id="dsEl" class="form-select form-select-sm"></select>
+              <div class="form-check form-switch mt-1"><input class="form-check-input" type="checkbox" id="dsShow"><label class="form-check-label" for="dsShow">Show it</label></div>
+              <label id="dsTextL">Its words <input id="dsText" class="form-control form-control-sm" placeholder="ANZGAC Camp Meeting 2026"></label>
+              <div class="grid2">
+                <label>Font <select id="dsFont" class="form-select form-select-sm"></select></label>
+                <label>Size <input type="number" class="form-control form-control-sm" id="dsSize" min="10" max="240" step="2"></label>
+                <label>Colour <input type="color" class="form-control form-control-color form-control-sm" id="dsFg"></label>
+                <label>Line up <select id="dsAlign" class="form-select form-select-sm"><option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option></select></label>
+              </div>
+              <div class="btn-group btn-group-sm mt-2" role="group">
+                <input type="checkbox" class="btn-check" id="dsBold"><label class="btn btn-outline-secondary" for="dsBold" title="Bold"><i class="bi bi-type-bold"></i></label>
+                <input type="checkbox" class="btn-check" id="dsItalic"><label class="btn btn-outline-secondary" for="dsItalic" title="Italic"><i class="bi bi-type-italic"></i></label>
+                <input type="checkbox" class="btn-check" id="dsUpper"><label class="btn btn-outline-secondary" for="dsUpper" title="Capitals">AA</label>
+              </div>
+            </div>
+          </div>
+      </section>
+
+      <section class="setsec" id="set-keys">
+        <header><i class="bi bi-keyboard"></i><div><h6>Shortcuts</h6><p>Click a key to replace it, <i class="bi bi-plus-circle"></i> adds another, <i class="bi bi-x"></i> removes it.</p></div><button class="btn btn-sm btn-outline-secondary ms-auto" id="keyReset"><i class="bi bi-arrow-counterclockwise"></i> Back to the built-in keys</button></header>
+        <div class="keylist" id="keyList"></div>
+      </section>
+
+      <section class="setsec" id="share">
+        <header><i class="bi bi-broadcast"></i><div><h6>Share with the livestream</h6><p>vMix / OBS on another computer reads the lyrics and verse from here.</p></div></header>
+        <div class="toolbar"><button class="btn btn-sm btn-primary" id="shareOn">Share</button> <span class="hint m-0" id="shareState"></span></div>
+        <div id="shareBox" class="sharebox" style="display:none"></div>
+        <p class="hint mb-0">Share lets the livestream app read the lyrics and the Bible verse from this computer. It is read only: nothing on this computer can be changed through it. The first time, Windows may ask whether the app may use the network: choose <b>Private networks</b> and Allow. All computers must be on the same network.</p>
+      </section>
     </div>
   </main>
 </div>
