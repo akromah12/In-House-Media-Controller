@@ -75,13 +75,27 @@
   const camS = {};
   A.camStream = c => {
     if (!navigator.mediaDevices || !c || !c.dev && !c.label) return Promise.reject(new Error('no camera'));
-    const k = c.id + '|' + (c.dev || '');
+    const k = c.id + '|' + (c.dev || '') + '|' + (c.res || '');
     if (!camS[k]) camS[k] = (async () => {
       const devs = await navigator.mediaDevices.enumerateDevices().catch(() => []);
       const d = devs.find(x => x.kind === 'videoinput' && x.deviceId === c.dev) || devs.find(x => x.kind === 'videoinput' && x.label && x.label === c.label);
-      const v = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } };
+      // the picture size picked for it (Settings of the camera): 1080p unless 720p or 4K
+      const [w, h] = c.res === '2160' ? [3840, 2160] : c.res === '720' ? [1280, 720] : [1920, 1080];
+      const v = { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: 30 } };
       if (d) v.deviceId = { exact: d.deviceId }; else if (c.dev) v.deviceId = c.dev;
-      return navigator.mediaDevices.getUserMedia({ video: v, audio: false });
+      const st = await navigator.mediaDevices.getUserMedia({ video: v, audio: false });
+      // unplugged: forgotten, so it is opened again when it comes back (the pages try again every few seconds)
+      st.getVideoTracks().forEach(t => t.addEventListener('ended', () => {
+        delete camS[k];
+        // when it is back, every picture of it (hall screens, Multiview, the Control window) carries on by itself
+        const again = () => {
+          if (!(A.state.settings.cams || []).some(x => x.id === c.id)) return;
+          A.camStream(c).then(n => document.querySelectorAll('video').forEach(el => { if (el.srcObject === st) { el.srcObject = n; el.play().catch(() => {}); } }))
+            .catch(() => setTimeout(again, 3000));
+        };
+        setTimeout(again, 1500);
+      }));
+      return st;
     })().catch(e => { delete camS[k]; throw e; });
     return camS[k];
   };

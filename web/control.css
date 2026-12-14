@@ -544,3 +544,5 @@ details summary { cursor: pointer; }
 .isost { margin-top: 4px; }
 .isost b { font-size: 13px; }
 .min-w-0 { min-width: 0; }
+.adev .camtest { display: block; width: 240px; aspect-ratio: 16/9; background: #000; border-radius: 6px; margin-top: 6px; object-fit: contain; }
+.adev .camtest[hidden] { display: none; }

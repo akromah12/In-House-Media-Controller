@@ -2127,18 +2127,67 @@
     try { const st = await navigator.mediaDevices.getUserMedia({ video: true }); st.getTracks().forEach(t => t.stop()); } catch (e) {}
     return (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter(d => d.kind === 'videoinput');
   }
+  // what kind of camera a video input is, from its name: USB cameras, capture cards (HDMI / SDI), NDI (NDI Tools turn an
+  // NDI source into a webcam: Windows "NDI Webcam Input", Mac "NDI Virtual Input"), virtual cameras (OBS, vMix...)
+  const CAMK = {
+    usb: ['USB camera / webcam', 'webcam', 'A camera plugged into USB (PTZ cameras with USB too).'],
+    capture: ['Capture card (HDMI / SDI)', 'display', 'A camera or video switcher through a capture card: Elgato Cam Link, Magewell, Blackmagic (DeckLink, UltraStudio, Web Presenter), AVerMedia and others.'],
+    ndi: ['NDI (over the network)', 'broadcast', 'An NDI camera or source on the network. Install the free NDI Tools, open <b>NDI Webcam Input</b> (Windows; on a Mac <b>NDI Virtual Input</b>) and pick the NDI source there: it then shows here as <b>NDI Webcam Video</b>. Up to 4 NDI sources this way (Video 1-4).'],
+    virtual: ['Virtual camera', 'window-stack', 'A program\'s output as a camera: OBS Virtual Camera, vMix Video, ManyCam, Camo… (IP / RTSP cameras: bring them in through OBS or NDI).'],
+  };
+  const CAMKRE = [['ndi', /\bndi\b|newtek/i], ['capture', /hdmi|capture|cam ?link|elgato|magewell|blackmagic|decklink|ultrastudio|web presenter|avermedia|live gamer|sdi|usb3\.?0? video|uvc video|ezcap|aja|epiphan|j5create|video grabber/i],
+    ['virtual', /virtual|obs|vmix|manycam|xsplit|snap camera|mmhmm|camo|epoccam|droidcam|iriun|nvidia broadcast|vcam/i], ['usb', /./]];
+  const camKind = l => (CAMKRE.find(([, re]) => re.test(l || '')) || ['usb'])[0];
+  const CAMRES = { '720': '720p', '1080': '1080p (Full HD)', '2160': '4K' };
+  // Cameras page: every video input on this computer, its kind, a Test picture, Add
+  let camDevList = [], camTest = null;
+  async function drawCamDevs() {
+    const box = $('#camDevs'); if (!box) return;
+    camDevList = await camDevices();
+    const C = cams(), used = d => C.filter(c => c.dev === d.deviceId || (d.label && c.label === d.label));
+    box.innerHTML = camDevList.length ? camDevList.map((d, i) => { const k = camKind(d.label), u = used(d); return `<div class="adev" data-dev="${esc(d.deviceId)}"><i class="bi bi-${CAMK[k][1]}"></i><div class="flex-grow-1"><b>${esc(d.label || 'Camera ' + (i + 1))}</b><small>${esc(CAMK[k][0])}${u.length ? ' · in use: ' + esc(u.map(x => x.name).join(', ')) : ''}</small>
+        <video class="camtest" muted playsinline ${camTest && camTest.dev === d.deviceId ? '' : 'hidden'}></video></div>
+        <button class="btn btn-sm ${camTest && camTest.dev === d.deviceId ? 'btn-primary' : 'btn-outline-secondary'}" data-t="test" title="See its picture"><i class="bi bi-eye"></i> Test</button>
+        <button class="btn btn-sm btn-outline-primary" data-t="add"><i class="bi bi-plus-lg"></i> Add</button></div>`; }).join('')
+      : '<div class="hint">No cameras found. Plug in a USB camera or a capture card, or start NDI Webcam Input / a virtual camera; the list updates by itself.</div>';
+    if (camTest) { const v = box.querySelector(`.adev[data-dev="${CSS.escape(camTest.dev)}"] video`); if (v) { v.srcObject = camTest.st; v.play().catch(() => {}); } }
+  }
+  const camTestOff = () => { if (camTest) { camTest.st.getTracks().forEach(t => t.stop()); camTest = null; } };
+  $('#camDevs').onclick = async e => {
+    const b = e.target.closest('[data-t]'); if (!b) return;
+    const d = camDevList.find(x => x.deviceId === b.closest('.adev').dataset.dev); if (!d) return;
+    if (b.dataset.t === 'add') return camEdit(null, d);
+    const was = camTest && camTest.dev; camTestOff();
+    if (was !== d.deviceId) try { camTest = { dev: d.deviceId, st: await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: d.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } } }) }; } catch (e) { toast('That camera could not be opened (in use by another program, or unplugged?)', 'warning'); }
+    drawCamDevs();
+  };
+  $('#camDevRef').onclick = drawCamDevs;
+  $('#tabs button[data-tab="cams"]').addEventListener('click', drawCamDevs);
+  $$('#tabs button[data-tab]').forEach(b => { if (b.dataset.tab !== 'cams') b.addEventListener('click', camTestOff); });
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', async () => {
+    const before = new Set(camDevList.map(d => d.deviceId));
+    const now = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter(d => d.kind === 'videoinput');
+    const added = now.filter(d => !before.has(d.deviceId));
+    if (before.size && added.length) toast('Camera plugged in: ' + added.map(d => d.label || 'a new camera').join(', '), 'info');
+    camDevList = now;
+    if ($('#t-cams').classList.contains('on')) drawCamDevs();
+  });
   const PTZB = { '': 'Not a PTZ camera', fomako: 'FoMaKo', ptzoptics: 'PTZOptics', sony: 'Sony', other: 'Other brand' };
   const PTZV = { 'visca-raw': ['VISCA UDP (most cameras)', 1259], 'visca-tcp': ['VISCA TCP', 5678], 'visca-udp': ['VISCA over IP (Sony)', 52381], http: ['HTTP-CGI (PTZOptics-style)', 80] };
   const PTZBV = { fomako: 'visca-raw', ptzoptics: 'visca-raw', sony: 'visca-udp', other: 'visca-raw' };
-  async function camEdit(c) {
+  async function camEdit(c, pre) {
     const devs = await camDevices(), p = (c && c.ptz) || {};
+    const cur = pre || (c && devs.find(d => d.deviceId === c.dev || (d.label && d.label === c.label)));
+    const kind0 = (c && c.kind) || (cur ? camKind(cur.label) : 'usb');
     const opt = (o, v) => Object.entries(o).map(([k, t]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${Array.isArray(t) ? t[0] : t}</option>`).join('');
     const r = await Swal.fire({
       title: c ? 'Camera: ' + esc(c.name) : 'Add a camera', showCancelButton: true, confirmButtonText: c ? 'Save' : 'Add', reverseButtons: true, width: 560,
       html: `<div class="text-start camform">
         <label>Name <input id="ceName" class="form-control form-control-sm" value="${esc(c ? c.name : 'Cam ' + (cams().length + 1))}"></label>
-        <label>Camera on this computer <select id="ceDev" class="form-select form-select-sm">${devs.length ? devs.map((d, i) => `<option value="${esc(d.deviceId)}" data-l="${esc(d.label)}" ${c && (d.deviceId === c.dev || d.label === c.label) ? 'selected' : ''}>${esc(d.label || 'Camera ' + (i + 1))}</option>`).join('') : ''}<option value="" ${c && !c.dev ? 'selected' : ''}>No picture here (PTZ control only)</option></select></label>
-        ${devs.length ? '' : '<p class="hint">Plug in a USB camera or an HDMI / SDI capture card (or start a virtual camera: NDI Webcam, OBS Virtual Camera), then open this again.</p>'}
+        <label>Type <select id="ceKind" class="form-select form-select-sm">${Object.entries(CAMK).map(([k, v]) => `<option value="${k}" ${k === kind0 ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></label>
+        <p class="hint" id="ceKHelp"></p>
+        <div class="row g-2"><label class="col-8">Camera on this computer <select id="ceDev" class="form-select form-select-sm"></select></label>
+          <label class="col-4">Picture size <select id="ceRes" class="form-select form-select-sm">${Object.entries(CAMRES).map(([k, t]) => `<option value="${k}" ${k === ((c && c.res) || '1080') ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
         <label>PTZ <select id="ceBrand" class="form-select form-select-sm">${opt(PTZB, p.brand || '')}</select></label>
         <div id="cePtz" class="row g-2">
           <label class="col-7">Controlled by <select id="ceVia" class="form-select form-select-sm">${opt(PTZV, p.via || 'visca-raw')}</select></label>
@@ -2150,6 +2199,18 @@
           <p class="hint col-12 m-0">Use the same way in as your camera controller (a FoMaKo joystick: VISCA UDP, 1259). The app and the controller can both drive the camera: a preset saved on one is called by the same number on the other, and Cam 1, Cam 2… here are the controller's camera keys.</p>
         </div></div>`,
       didOpen: () => {
+        // the cameras of the type picked first, then the others; a camera added before but not plugged in now stays
+        const fill = () => {
+          const k = $('#ceKind').value, mine = devs.filter(d => camKind(d.label) === k), rest = devs.filter(d => camKind(d.label) !== k);
+          const o = (d, i) => `<option value="${esc(d.deviceId)}" data-l="${esc(d.label)}" ${cur && d.deviceId === cur.deviceId ? 'selected' : ''}>${esc(d.label || 'Camera ' + (i + 1))}</option>`;
+          $('#ceDev').innerHTML = (mine.length ? mine.map(o).join('') : `<option disabled>No ${CAMK[k][0].toLowerCase()} found</option>`)
+            + (rest.length ? '<optgroup label="Other cameras on this computer">' + rest.map(o).join('') + '</optgroup>' : '')
+            + '<option value="" data-l="">No picture here (PTZ control only)</option>'
+            + (c && c.label && !cur ? `<option value="${esc(c.dev)}" data-l="${esc(c.label)}" selected>${esc(c.label)} (not plugged in now)</option>` : '');
+          if ($('#ceDev').selectedOptions[0] && $('#ceDev').selectedOptions[0].disabled) $('#ceDev').selectedIndex = [...$('#ceDev').options].findIndex(x => !x.disabled);
+          $('#ceKHelp').innerHTML = CAMK[k][2];
+        };
+        $('#ceKind').onchange = fill; fill();
         const sync = () => { $('#cePtz').style.display = $('#ceBrand').value ? '' : 'none'; $('#cePort').placeholder = PTZV[$('#ceVia').value][1]; };
         $('#ceBrand').onchange = () => { const b = $('#ceBrand').value; if (PTZBV[b]) $('#ceVia').value = PTZBV[b]; if (b) $('#ceBase').value = b === 'sony' ? '0' : '1'; sync(); };
         $('#ceVia').onchange = sync; sync();
@@ -2157,7 +2218,7 @@
       preConfirm: () => {
         const o = $('#ceDev').selectedOptions[0], brand = $('#ceBrand').value, ip = $('#ceIp').value.trim();
         if (brand && ip && !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) { Swal.showValidationMessage('Type the camera\'s IP address, like 192.168.1.50'); return false; }
-        return { name: $('#ceName').value.trim() || 'Camera', dev: o ? o.value : '', label: o ? o.dataset.l || '' : '',
+        return { name: $('#ceName').value.trim() || 'Camera', dev: o ? o.value : '', label: o ? o.dataset.l || '' : '', kind: $('#ceKind').value, res: $('#ceRes').value,
           ptz: brand ? { brand, via: $('#ceVia').value, ip, port: +$('#cePort').value || 0, addr: +$('#ceAddr').value || 1, base: +$('#ceBase').value, ctl: +$('#ceCtl').value || 1, names: (p && p.names) || {} } : null };
       },
     });
@@ -2169,7 +2230,7 @@
   }
   function drawCamList(s) {
     const C = s.settings.cams || [];
-    $('#camList').innerHTML = C.map((c, i) => `<div class="camrow${c.id === camSel ? ' sel' : ''}" data-id="${c.id}"><b>${i + 1}</b><i class="bi bi-camera-video"></i><div class="flex-grow-1"><div>${esc(c.name)}</div><small class="text-body-secondary">${esc(c.label || 'the computer\'s camera')}${c.ptz ? ' · PTZ ' + esc(PTZB[c.ptz.brand] || '') + (c.ptz.ip ? ' ' + esc(c.ptz.ip) : ' (no IP yet)') : ''}</small></div>
+    $('#camList').innerHTML = C.map((c, i) => `<div class="camrow${c.id === camSel ? ' sel' : ''}" data-id="${c.id}"><b>${i + 1}</b><i class="bi bi-${(CAMK[c.kind || camKind(c.label)] || CAMK.usb)[1]}"></i><div class="flex-grow-1"><div>${esc(c.name)}</div><small class="text-body-secondary">${esc(c.label || 'the computer\'s camera')}${c.ptz ? ' · PTZ ' + esc(PTZB[c.ptz.brand] || '') + (c.ptz.ip ? ' ' + esc(c.ptz.ip) : ' (no IP yet)') : ''}</small></div>
       <button class="btn btn-sm btn-outline-secondary" data-a="up" title="Move up" ${i ? '' : 'disabled'}><i class="bi bi-arrow-up"></i></button>
       <button class="btn btn-sm btn-outline-secondary" data-a="edit" title="Settings"><i class="bi bi-gear"></i></button>
       <button class="btn btn-sm btn-outline-danger" data-a="del" title="Remove"><i class="bi bi-trash"></i></button></div>`).join('');
@@ -2689,13 +2750,15 @@
   // service is never held in memory, and what was recorded is kept even if the app closes.
   // settings.rec = { name, prog: { snd, q }, isos: [{ id, name, pic: 'cam:<id>' | 'screen' | '', snd, q }] }
   //   snd: 'in:<Audio input id>' | 'dev:<deviceId>' | ''
-  const RECQ = { '1080': [1920, 1080, 8e6], '720': [1280, 720, 5e6], '480': [854, 480, 2.5e6] };
+  const RECQ = { '2160': [3840, 2160, 25e6], '1080': [1920, 1080, 8e6], '720': [1280, 720, 5e6], '480': [854, 480, 2.5e6] };
   const REC = () => { const r = Object.assign({ name: 'Service', isos: [] }, APP.state.settings.rec || {}); r.prog = Object.assign({ snd: '', q: '1080' }, r.prog || {}); return r; };
   const recSet = fn => APP.change(s => { const r = Object.assign({ name: 'Service', isos: [] }, s.settings.rec || {}); r.prog = Object.assign({ snd: '', q: '1080' }, r.prog || {}); r.isos = (r.isos || []).map(x => Object.assign({}, x)); s.settings.rec = r; fn(r); });
   const recs = {};    // running: 'prog' or a single recording's id -> { mr, file, t0, pausedAt, pausedMs, size, queue, busy, stop, warned, stream, label }
   const recOn = () => Object.keys(recs).length > 0;
-  function recMime(video) {
-    const L = video ? ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+  // avc3 first: the picture may change size while recording (the Output window, a camera) without breaking the file.
+  // 4K needs the H.264 level for it (5.1); a computer that cannot record 4K in MP4 records WebM (VP9)
+  function recMime(video, q) {
+    const L = video ? (q === '2160' ? ['video/mp4;codecs=avc3.640033,mp4a.40.2', 'video/mp4;codecs=avc1.640033,mp4a.40.2'] : []).concat(q === '2160' ? ['video/webm;codecs=vp9,opus'] : []).concat(['video/mp4;codecs=avc3.640028,mp4a.40.2', 'video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'])
       : ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'];
     return window.MediaRecorder ? L.find(m => MediaRecorder.isTypeSupported(m)) || '' : '';
   }
@@ -2736,13 +2799,17 @@
     const stop = []; let st;
     try { st = await recStream(pic, snd, q, stop); }
     catch (e) { stop.forEach(f => f()); toast(label + ': ' + (e && e.name === 'NotAllowedError' ? 'the window or screen was not shared' : (e && e.message) || 'could not start'), 'error'); return false; }
-    const video = st.getVideoTracks().length > 0, mime = recMime(video), ext = /mp4/.test(mime) ? 'mp4' : 'webm';
+    const video = st.getVideoTracks().length > 0, mime = recMime(video, q), ext = /mp4/.test(mime) ? 'mp4' : 'webm';
     const r = await APP.post('/__rec/start?name=' + encodeURIComponent((REC().name || 'Recording').trim() + ' ' + (stamp || recStamp()) + ' - ' + label) + '&ext=' + ext);
     if (!r || !r.ok) { stop.forEach(f => f()); toast((r && r.error) || 'The recording could not be started', 'error'); return false; }
     let mr;
     try { mr = new MediaRecorder(st, Object.assign({ audioBitsPerSecond: 192000 }, mime ? { mimeType: mime } : {}, video ? { videoBitsPerSecond: (RECQ[q] || RECQ['1080'])[2] } : {})); }
     catch (e) { stop.forEach(f => f()); toast(label + ': could not start: ' + e.message, 'error'); return false; }
     const me = recs[id] = { mr, file: r.file, t0: Date.now(), pausedAt: 0, pausedMs: 0, size: 0, queue: [], busy: false, stop, warned: false, stream: st, label };
+    // the size it really gets (a 4K recording is only 4K when what it records is: the camera's Picture size, the display)
+    const vs = video ? st.getVideoTracks()[0].getSettings() : null;
+    me.res = vs && vs.width ? vs.width + '×' + vs.height : '';
+    if (q === '2160' && vs && vs.width && vs.width < 3000) toast(label + ': recording ' + me.res + ', not 4K: ' + (pic.startsWith('cam:') ? 'set the camera’s Picture size to 4K (Cameras › gear), if it can' : 'the window or screen is smaller'), 'info');
     mr.ondataavailable = e => { if (e.data && e.data.size) { me.queue.push(e.data); recFlush(me); } };
     mr.onstop = () => { me.done = true; recFlush(me); };
     mr.onerror = e => toast(label + ': recording problem: ' + ((e.error && e.error.message) || 'stopped'), 'error');
@@ -2797,7 +2864,7 @@
     const used = new Set(AUD().inputs.map(i => i.dev));
     return '<option value="">No sound</option>' + AUD().inputs.map(i => `<option value="in:${esc(i.id)}">${esc(i.name)} (Audio)</option>`).join('') + audDevList.filter(d => !used.has(d.deviceId)).map((d, i) => `<option value="dev:${esc(d.deviceId)}">${esc(audDevName(d, i))}</option>`).join('');
   }
-  const recQOpts = '<option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option>';
+  const recQOpts = '<option value="2160">4K</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option>';
   const pick = (sel, v) => { sel.value = [...sel.options].some(o => o.value === v) ? v : ''; };
   let recKey = '';
   function recOpts(force) {
@@ -2821,7 +2888,7 @@
     R.isos.forEach(x => { const c = $(`#recIsos .isocard[data-id="${CSS.escape(x.id)}"]`); pick(c.querySelector('[data-k=pic]'), x.pic || ''); pick(c.querySelector('[data-k=snd]'), x.snd || ''); c.querySelector('[data-k=q]').value = x.q || '1080'; });
     recDraw();
   }
-  const recState = me => me ? `<b>${me.mr.state === 'paused' ? 'PAUSED' : '● REC'} ${recClock(recTime(me))}</b><span>${esc(me.file)} · ${recSize(me.size)}${me.queue.length > 2 ? ' · saving…' : ''}</span>` : '';
+  const recState = me => me ? `<b>${me.mr.state === 'paused' ? 'PAUSED' : '● REC'} ${recClock(recTime(me))}</b><span>${esc(me.file)}${me.res ? ' · ' + me.res : ''} · ${recSize(me.size)}${me.queue.length > 2 ? ' · saving…' : ''}</span>` : '';
   const setPv = (v, st) => { if (v && v.srcObject !== st) { v.srcObject = st; if (st) v.play().catch(() => {}); } };
   function recDraw() {
     const ids = Object.keys(recs), n = ids.length, paused = n && ids.every(id => recs[id].mr.state === 'paused');

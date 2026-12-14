@@ -211,6 +211,8 @@
       <div class="pob" data-sec="cams"></div>
       <div class="d-flex align-items-center gap-2 mb-2"><h6 class="m-0">Your cameras</h6><span class="hint m-0">Click one to pick it: <b>Out</b> above sends it full screen (<b>V</b> puts it in Preview).</span><button id="camAdd" class="btn btn-sm btn-outline-primary ms-auto"><i class="bi bi-plus-lg"></i> Add a camera</button></div>
       <div id="camList"></div>
+      <section class="setsec mt-3"><header><i class="bi bi-usb-symbol"></i><div><h6>Cameras on this computer</h6><p>USB cameras, capture cards (HDMI / SDI), NDI (through NDI Webcam Input) and virtual cameras. <b>Test</b> shows the picture.</p></div><button class="btn btn-sm btn-outline-secondary ms-auto" id="camDevRef"><i class="bi bi-arrow-clockwise"></i> Refresh</button></header>
+        <div id="camDevs"></div></section>
     </div>
 
     <div class="tab" id="t-layouts">
@@ -450,7 +452,7 @@
               <button class="btn btn-sm btn-danger" id="recProgGo"><i class="bi bi-record-fill"></i> Record</button>
               <button class="btn btn-sm btn-outline-secondary" id="recProgPause" disabled title="Pause / resume"><i class="bi bi-pause-fill"></i></button>
               <div class="recstate" id="recProgState"></div>
-              <div class="ms-auto d-flex gap-1"><select id="recProgSnd" class="form-select form-select-sm" title="Sound: the mixer feed is best (Audio)"></select><select id="recProgQ" class="form-select form-select-sm w-auto"><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select></div>
+              <div class="ms-auto d-flex gap-1"><select id="recProgSnd" class="form-select form-select-sm" title="Sound: the mixer feed is best (Audio)"></select><select id="recProgQ" class="form-select form-select-sm w-auto"><option value="2160">4K</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select></div>
             </div>
             <p class="hint mt-2 mb-0">If a list of windows comes up, pick the <b>Output</b> window. The hall screen must be showing (not hidden).</p>
           </section>
@@ -459,7 +461,7 @@
           </section>
         </div>
         <div class="col-xl-5">
-          <section class="setsec"><header><i class="bi bi-collection-play"></i><div><h6>Recordings</h6><p>Hall Media › Recordings. About 3.5 GB an hour for each 1080p recording.</p></div><button class="btn btn-sm btn-outline-secondary ms-auto" id="recOpen"><i class="bi bi-folder2-open"></i> Open folder</button></header>
+          <section class="setsec"><header><i class="bi bi-collection-play"></i><div><h6>Recordings</h6><p>Hall Media › Recordings. About 3.5 GB an hour for each 1080p recording, 11 GB in 4K.</p></div><button class="btn btn-sm btn-outline-secondary ms-auto" id="recOpen"><i class="bi bi-folder2-open"></i> Open folder</button></header>
             <div id="recList"></div></section>
         </div>
       </div>
