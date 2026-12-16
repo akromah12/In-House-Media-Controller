@@ -36,6 +36,7 @@
   <button data-tab="video" title="Videos"><i class="bi bi-film"></i><span>Videos</span></button>
   <button data-tab="music" title="Music"><i class="bi bi-music-note-list"></i><span>Music</span></button>
   <button data-tab="rec" title="Record: a camera or a screen, with sound, into a video file"><i class="bi bi-record-circle"></i><span>Record</span></button>
+  <button data-tab="stream" title="Stream: the Program live to YouTube, Facebook and other sites"><i class="bi bi-broadcast"></i><span>Stream</span></button>
   <button data-tab="audio" title="Audio: sound levels, mute, and a warning when there is no sound"><i class="bi bi-soundwave"></i><span>Audio</span></button>
   <div class="side-gap"></div>
   <button data-tab="screens" title="The displays connected to this computer: which ones show the service"><i class="bi bi-display"></i><span>Screens</span></button>
@@ -52,6 +53,7 @@
     </div>
     <div class="outset">
       <span class="recchip" id="recChip" style="display:none" title="Recording (Record)"></span>
+      <span class="recchip livechip" id="liveChip" style="display:none" title="Live (Stream)"></span>
       <span class="audchip" id="audChip" style="display:none" title="Sound levels (Audio): red when a watched input has no sound"></span>
       <span class="mutechip" id="muteChip" style="display:none" title="The app's sound to the hall is muted (Audio)"></span>
       <div class="input-group input-group-sm">
@@ -76,6 +78,7 @@
       <button id="words" class="btn btn-outline-secondary" title="Hide / show the words; the background stays"><span>Words on</span><small>Space</small></button>
       <button id="clearMain" class="btn btn-outline-secondary" title="Take the words / verse / slide off the hall screen">Clear<small>Esc</small></button>
       <button id="black" class="btn btn-outline-secondary" title="Black background, now">Black<small>0</small></button>
+      <div class="transbox" title="Transition for Take, Clear and Words"><small>Transition</small><select id="transK" class="form-select form-select-sm"></select><select id="transMs" class="form-select form-select-sm"><option value="300">0.3 s</option><option value="600">0.6 s</option><option value="1000">1 s</option><option value="1500">1.5 s</option><option value="2500">2.5 s</option></select></div>
     </div>
     <div class="mon">
       <div class="mlabel"><span class="chip live"><i></i>Program</span><span class="what" id="pgWhat"></span></div>
@@ -463,6 +466,35 @@
         <div class="col-xl-5">
           <section class="setsec"><header><i class="bi bi-collection-play"></i><div><h6>Recordings</h6><p>Hall Media › Recordings. About 3.5 GB an hour for each 1080p recording, 11 GB in 4K.</p></div><button class="btn btn-sm btn-outline-secondary ms-auto" id="recOpen"><i class="bi bi-folder2-open"></i> Open folder</button></header>
             <div id="recList"></div></section>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab" id="t-stream">
+      <div class="d-flex align-items-center gap-2 mb-3 flex-wrap">
+        <button class="btn btn-danger recgo" id="stGo"><i class="bi bi-broadcast"></i> Go live</button>
+        <button class="btn btn-outline-secondary" id="stTest" title="Makes 20 seconds of the stream into a file in Recordings, to check the picture and sound, without going live"><i class="bi bi-play-circle"></i> Test run (20 s)</button>
+        <button class="btn btn-outline-warning" id="stRe" style="display:none" title="Connect to every destination again"><i class="bi bi-arrow-repeat"></i> Reconnect</button>
+        <div class="recstate ms-2" id="stState"></div>
+      </div>
+      <div class="row g-3">
+        <div class="col-xl-7">
+          <section class="setsec"><header><i class="bi bi-display"></i><div><h6>Program</h6><p>The hall screen as the hall sees it (the Output window), with the sound you pick: what the viewers see and hear.</p></div></header>
+            <div class="recpv"><video id="stPv" muted playsinline></video><div id="stPvNone"><i class="bi bi-broadcast"></i><span>The Program shows here while it is live</span></div></div>
+            <div class="d-flex align-items-center gap-2 mt-2 flex-wrap">
+              <select id="stSnd" class="form-select form-select-sm w-auto" title="Sound: the mixer feed is best (Audio)"></select>
+              <select id="stQ" class="form-select form-select-sm w-auto" title="Picture size"><option value="2160">4K</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select>
+              <select id="stCpu" class="form-select form-select-sm w-auto" title="How hard the computer works on the picture"><option value="veryfast">Best picture</option><option value="superfast">Balanced</option><option value="ultrafast">Lightest on the computer</option></select>
+              <span class="hint" id="stQHint"></span>
+            </div>
+            <p class="hint mt-2 mb-0">If a list of windows comes up, pick the <b>Output</b> window. The hall screen must be showing (not hidden). Without a sound picked, the stream has silence.</p>
+            <p class="hint mt-1 mb-0" id="stFF"></p>
+          </section>
+        </div>
+        <div class="col-xl-5">
+          <section class="setsec"><header><i class="bi bi-cast"></i><div><h6>Where it goes</h6><p>Every destination that is on goes live together. The stream keys stay on this computer.</p></div>
+              <select class="form-select form-select-sm w-auto ms-auto" id="stAdd"><option value="">+ Add…</option><option value="youtube">YouTube</option><option value="facebook">Facebook</option><option value="twitch">Twitch</option><option value="custom">Other (RTMP)</option></select></header>
+            <div id="stDests"></div></section>
         </div>
       </div>
     </div>

@@ -11,6 +11,7 @@ mod ptz;
 mod share;
 mod slides;
 mod songs;
+mod stream;
 
 use std::sync::Arc;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -52,6 +53,8 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("could not start")
         .run(|app, e| {
+            // the app is closing: a live stream is ended properly
+            if matches!(e, RunEvent::Exit) { stream::stop(); }
             if let RunEvent::WindowEvent { label, event, .. } = e {
                 match event {
                     // the Output is never closed by accident (Alt+F4 on the hall screen): it is hidden, Control shows it again

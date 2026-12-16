@@ -210,6 +210,14 @@ fn route(req: &Req, r: &mut BufReader<TcpStream>, o: &mut Out, ctx: &Ctx) -> std
         "/__rec/start" if post => { let v = rec_start(&ctx.media, &req.q("name"), &req.q("ext")); o.json(&v) }
         "/__rec/add" if post => { let v = rec_add(&ctx.media, &req.q("f"), r, req.len); o.json(&v) }
         "/__rec/list" => { let v = rec_list(&ctx.media); o.json(&v) }
+        // Stream (stream.rs): live to YouTube, Facebook or any RTMP address through ffmpeg; the keys stay on this computer
+        "/__stream/check" => { let v = crate::stream::check(); o.json(&v) }
+        "/__stream/keys" => { let v = crate::stream::key_info(&ctx.conf); o.json(&v) }
+        "/__stream/key" if post => { let v = match body_json(r, req, 8192) { Some(b) => crate::stream::key_set(&ctx.conf, &b), None => json!({ "error": "bad request" }) }; o.json(&v) }
+        "/__stream/start" if post => { let v = match body_json(r, req, 65536) { Some(b) => crate::stream::start(&ctx.conf, &ctx.media, &b), None => json!({ "error": "bad request" }) }; o.json(&v) }
+        "/__stream/add" if post => { let v = crate::stream::add(req.q("sid").parse().unwrap_or(0), r, req.len); o.json(&v) }
+        "/__stream/stop" if post => { crate::stream::stop(); o.json(&json!({ "ok": true })) }
+        "/__stream/status" => { let v = crate::stream::status(); o.json(&v) }
         "/__media" => { let v = media_list(&ctx.media); o.json(&v) }
         "/__media/open" if post => { let s = req.q("sub"); open_folder(&if MEDIA_DIRS.contains(&s.as_str()) { ctx.media.join(&s) } else { ctx.media.clone() }); o.json(&json!({ "ok": true })) }
         "/__media/add" if post => { let v = media_add(&ctx.media, &req.q("to")); o.json(&v) }

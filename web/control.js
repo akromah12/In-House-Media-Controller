@@ -102,15 +102,25 @@
   // ---------- Preview / Take
   const toPreview = main => APP.change(s => { s.preview.main = main; });
   // Take: everything waiting in Preview goes out: the words / verse / slide, a new background, overlays
-  const take = () => APP.change(s => {
+  // the transition (beside Take): settings.trans = { k: cut | fade | dip | slide | zoom | wipe | stinger, ms }
+  const trK = s => ((s.settings.trans || {}).k) || 'fade';
+  const take = cut => APP.change(s => {
     s.program.main = liveMain(s.preview.main); s.program.words = true;
     if (s.preview.bg) { s.program.bg = s.preview.bg; s.preview.bg = null; vstart(s, s.program.bg); if (s.settings.stinger) s.fx = { kind: 'stinger', id: Date.now() }; }
     if (s.preview.music) { mstart(s, s.preview.music); s.preview.music = null; }
     s.preview.ov.forEach((o, i) => { if (o) { s.program.ov[i] = o; s.program.ovLast[i] = o; s.preview.ov[i] = null; } });
     if (s.preview.to && s.preview.to.length) s.__to = { to: s.preview.to, all: scrIds() };   // a rundown cue for some screens only
     s.preview.to = null;
+    if (cut === true) s.tcut = Date.now();                          // Take with a cut, this once
+    else if (trK(s) === 'stinger') s.fx = { kind: 'stinger', id: Date.now() };
   });
-  const clearMain = () => APP.change(s => { s.program.main = null; });
+  const clearMain = () => APP.change(s => { s.program.main = null; if (trK(s) === 'stinger') s.fx = { kind: 'stinger', id: Date.now() }; });
+  const TRANS = [['cut', 'Cut'], ['fade', 'Fade'], ['dip', 'Dip to black'], ['slide', 'Slide'], ['zoom', 'Zoom'], ['wipe', 'Wipe'], ['stinger', 'Stinger']];
+  const trSet = (k, ms) => APP.change(s => { const t = Object.assign({ k: 'fade', ms: 600 }, s.settings.trans || {}); if (k) t.k = k; if (ms) t.ms = ms; s.settings.trans = t; });
+  $('#transK').innerHTML = TRANS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
+  $('#transK').onchange = () => trSet($('#transK').value);
+  $('#transMs').onchange = () => trSet(null, +$('#transMs').value);
+  APP.onState(s => { const t = s.settings.trans || {}; $('#transK').value = t.k || 'fade'; $('#transMs').value = String(t.ms || 600); $('#transMs').disabled = ['cut', 'stinger'].includes(t.k); $('#transK').title = 'Transition for Take, Clear and Words' + (t.k === 'stinger' ? ': stinger ' + ((s.settings.st || {}).pick || 1) + ' (Logos › Stingers)' : ''); });
   const words = () => APP.change(s => { s.program.words = s.program.words === false; });
   $('#take').onclick = take;
   $('#clearMain').onclick = clearMain;
@@ -2709,6 +2719,16 @@
     const M = s.settings.mute || {};
     if (M.all || M.music || M.video) add('Sound', 'warn', M.all ? 'All the app\'s sound is muted' : 'Muted: ' + [M.music && 'music', M.video && 'videos'].filter(Boolean).join(', '), '', { label: 'Unmute', run: () => APP.change(x => { x.settings.mute = {}; }) });
     else add('Sound', 'ok', 'The app\'s sound is not muted');
+    // the stream: ffmpeg is there, each destination that is on has its address and key
+    const SD = STRM().dests;
+    if (SD.length) {
+      const ff = await stCheck(), on = SD.filter(d => d.on);
+      add('Stream', ff && ff.found ? 'ok' : 'fail', ff && ff.found ? 'Ready to stream' : 'ffmpeg is missing', ff && ff.found ? '' : 'Reinstall the latest version of the app.', go('stream'));
+      if (!on.length) add('Stream', 'warn', 'No destination is on', 'Fine if you are not streaming today.', go('stream'));
+      await stKeysLoad();
+      for (const d of on) { const ok = /^rtmps?:\/\//.test(d.url || '') && (d.svc === 'custom' || stKeys[d.id]); add('Stream', ok ? 'ok' : 'fail', d.name + (ok ? ' is ready' : ': ' + (stKeys[d.id] || d.svc === 'custom' ? 'the server address is wrong' : 'no stream key saved')), ok ? 'Go live, or a Test run first' : '', go('stream')); }
+      if (stL && !stL.test) add('Stream', 'ok', 'Live now', stL.dests.join(', '));
+    }
     // what is up now
     const P = s.program;
     if (P.main || P.ov.some(Boolean)) add('Now', 'warn', 'Something is on the hall screen now', what(P.main) || 'An overlay', { label: 'Clear all', run: () => APP.change(x => { x.program.main = null; x.program.ov = x.program.ov.map(() => null); }) });
@@ -2959,13 +2979,258 @@
   // closing the window while recording: the last seconds are saved first
   addEventListener('beforeunload', e => { if (recOn()) { Object.keys(recs).forEach(recEnd); e.preventDefault(); e.returnValue = 'Recording is running.'; } });
 
+  // ---------- Stream: the Program live to YouTube, Facebook, Twitch or any RTMP address, to several at once. The page
+  // sends the Program to the app a second at a time (like Record); ffmpeg in the app (stream.rs) makes it what the
+  // sites want and sends it on. If the internet drops, it reconnects by itself until End is pressed. Stream keys are
+  // kept by the app on this computer only (never in the settings that other pages and computers see).
+  // settings.stream = { dests: [{ id, svc, name, url, on }], snd, q, cpu }
+  const STSVC = {
+    youtube: ['YouTube', 'youtube', '#ff0000', 'rtmps://a.rtmps.youtube.com:443/live2', 'YouTube Studio › Create › Go live › Stream: copy the <b>Stream key</b>. YouTube shows it live once the stream starts (or set Auto-start).'],
+    facebook: ['Facebook', 'facebook', '#1877f2', 'rtmps://live-api-s.facebook.com:443/rtmp/', 'Facebook › Live video › Streaming software: copy the <b>Stream key</b> (a persistent key works every week).'],
+    twitch: ['Twitch', 'twitch', '#9146ff', 'rtmp://live.twitch.tv/app', 'Twitch › Creator dashboard › Settings › Stream: copy the <b>Primary stream key</b>.'],
+    custom: ['Other', 'broadcast', '#64748b', '', 'The <b>RTMP server address</b> and <b>stream key</b> from the site (Vimeo, Restream, Boxcast, your website…). Some put the key in the address: then leave the key empty.'],
+  };
+  const STQ = { '2160': [3840, 2160, 20000, '4K · about 25 Mbps upload. YouTube only (Facebook and Twitch take up to 1080p); “Lightest” or a strong computer'], '1080': [1920, 1080, 6000, '1080p · about 7 Mbps upload'], '720': [1280, 720, 3500, '720p · about 4.5 Mbps upload'], '480': [854, 480, 1500, '480p · about 2 Mbps upload'] };
+  const STRM = () => Object.assign({ dests: [], snd: '', q: '1080', cpu: 'veryfast' }, APP.state.settings.stream || {});
+  const stSet = fn => APP.change(s => { const r = Object.assign({ dests: [], snd: '', q: '1080', cpu: 'veryfast' }, s.settings.stream || {}); r.dests = (r.dests || []).map(x => Object.assign({}, x)); s.settings.stream = r; fn(r); });
+  let stL = null;          // live (or the test run): { sid, mr, stream, stop, t0, queue, busy, test, retry, file, last, ending, dests }
+  let stKeys = {}, stFF = null, stEditKey = {};
+  const stOnDests = () => STRM().dests.filter(d => d.on);
+  // what the page sends to ffmpeg (it is made into H.264 + AAC there): H.264 in WebM where the computer can (light,
+  // a piece every second), MP4 otherwise (the Mac)
+  function stMime() {
+    const L = ['video/webm;codecs=h264,opus', 'video/webm;codecs=avc1,opus', 'video/x-matroska;codecs=avc1,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4'];
+    return window.MediaRecorder ? L.find(m => MediaRecorder.isTypeSupported(m)) || '' : '';
+  }
+  async function stKeysLoad() { try { stKeys = (await (await fetch('/__stream/keys', { cache: 'no-store' })).json()).keys || {}; } catch (e) {} }
+  async function stCheck() { try { stFF = await (await fetch('/__stream/check', { cache: 'no-store' })).json(); } catch (e) { stFF = null; } return stFF; }
+  // ffmpeg's messages, in words
+  function stWhy(log) {
+    const t = (log || []).join('\n'), l = t.toLowerCase();
+    if (!t) return '';
+    if (/401|403|unauthori[sz]ed|forbidden|invalid.*key|stream key|publish.*(fail|denied|rejected)|nonexistent/.test(l)) return 'The site refused the stream: check the stream key, and that a live stream is set up on the site.';
+    if (/input\/output error|i\/o error/.test(l)) return 'The site closed the connection: check the stream key and that the live stream is set up there, then the internet.';
+    if (/resolve|unreachable|timed out|timeout|no route|network/.test(l)) return 'Could not reach the site: is the internet working?';
+    if (/broken pipe|connection reset|end of file|10053|10054/.test(l)) return 'The connection dropped.';
+    if (/connection refused|10061/.test(l)) return 'The site would not take the connection: check the server address.';
+    return (log[log.length - 1] || '').slice(0, 200);
+  }
+  // to ffmpeg: start (again) with the picture and sound already captured
+  async function stOpen() {
+    const me = stL, S = STRM(), [w, h, vk] = STQ[S.q] || STQ['1080'];
+    const dests = me.test ? [] : stOnDests().map(d => ({ id: d.id, name: d.name || STSVC[d.svc][0], url: d.url || '' }));
+    const snd = me.stream.getAudioTracks().length > 0;
+    const r = await APP.post('/__stream/start', { dests, w, h, fps: 30, vk, ak: 160, preset: S.cpu, snd, test: me.test, name: (REC().name || 'Service') + ' ' + recStamp() + ' - Stream test' });
+    if (!r || !r.ok) return (r && r.error) || 'The app did not answer';
+    if (stL !== me) { APP.post('/__stream/stop'); return 'ended'; }
+    me.sid = r.sid; me.file = r.test || ''; me.queue = []; me.dests = dests.map(d => d.name);
+    const mime = stMime();
+    let mr;
+    try { mr = new MediaRecorder(me.stream, Object.assign({ audioBitsPerSecond: 192000, videoBitsPerSecond: Math.max(vk * 2000, 6e6) }, mime ? { mimeType: mime } : {})); }
+    catch (e) { APP.post('/__stream/stop'); return 'Could not start: ' + e.message; }
+    me.mr = mr;
+    const sid = me.sid;
+    mr.ondataavailable = e => { if (e.data && e.data.size && me.sid === sid) { me.queue.push(e.data); stFlush(me); } };
+    mr.start(1000);
+    return '';
+  }
+  // each piece in order; if ffmpeg has ended, the drop is handled (reconnect)
+  async function stFlush(me) {
+    if (me.busy) return; me.busy = true;
+    while (me.queue.length && stL === me) {
+      const sid = me.sid;
+      try {
+        const j = await (await fetch('/__stream/add?sid=' + sid, { method: 'POST', headers: { 'X-App': '1' }, body: me.queue[0] })).json();
+        if (j.ended) { me.queue = []; if (me.sid === sid) stDropped(me); break; }
+        if (!j.ok) throw new Error(j.error || 'not sent');
+        me.queue.shift();
+      } catch (e) { await new Promise(r => setTimeout(r, 1000)); }
+    }
+    me.busy = false;
+  }
+  function stStopMr(me) { try { if (me.mr && me.mr.state !== 'inactive') me.mr.stop(); } catch (e) {} me.mr = null; }
+  // ffmpeg ended by itself: the test is done, or the stream dropped and is started again (every 5 s until End)
+  async function stDropped(me) {
+    if (stL !== me || me.ending || me.reconnecting) return;
+    if (me.test) { stFinish(me); return; }
+    me.reconnecting = true; me.retry = (me.retry || 0) + 1; me.sid = 0;
+    stStopMr(me);
+    if (me.retry === 1) toast('Stream dropped: ' + (stWhy(me.last && me.last.log) || 'reconnecting') + ' Reconnecting…', 'error');
+    stDraw();
+    while (stL === me && !me.ending) {
+      await new Promise(r => setTimeout(r, me.retry === 1 ? 2000 : 5000));
+      if (stL !== me || me.ending) return;
+      const err = await stOpen();
+      if (!err) { me.reconnecting = false; me.upAt = Date.now(); stDraw(); return; }
+      if (err === 'ended') return;
+      me.retry++; me.err = err; stDraw();
+    }
+  }
+  // Go live (asks first) / End (asks first); the test run: 20 seconds into Recordings, not live
+  async function stGo(test) {
+    if (stL) return stEnd(!stL.test);
+    if (!window.MediaRecorder) { toast('Streaming is not possible here', 'error'); return; }
+    const ff = await stCheck();
+    if (!ff || !ff.found) { Swal.fire({ icon: 'error', title: 'ffmpeg is missing', html: 'The app needs ffmpeg to stream; it comes with the app. Reinstall the latest version.' }); return; }
+    if (!test) {
+      const D = stOnDests();
+      if (!D.length) { toast('Turn on a destination first', 'warning'); tab('stream'); stPage(); return; }
+      const nokey = D.filter(d => d.svc !== 'custom' && !stKeys[d.id]), noaddr = D.filter(d => !/^rtmps?:\/\//.test(d.url || ''));
+      if (nokey.length || noaddr.length) { Swal.fire({ icon: 'warning', title: 'Not ready', html: [...nokey.map(d => esc(d.name) + ': save its stream key'), ...noaddr.map(d => esc(d.name) + ': the server address must start with rtmp:// or rtmps://')].join('<br>') }); tab('stream'); stPage(); return; }
+      if (STRM().q === '2160' && D.some(d => d.svc === 'facebook' || d.svc === 'twitch') && !await ask('Stream in 4K?', 'Facebook and Twitch take up to 1080p and may refuse 4K. Pick 1080p for them, or stream 4K to YouTube only.', 'Go on in 4K')) return;
+      if (!await ask('Go live now?', 'To ' + D.map(d => d.name).join(', ') + '. Everyone watching there sees the hall screen from now.', 'Go live')) return;
+    }
+    const stop = [], S = STRM();
+    let st;
+    try { st = await recStream('program', S.snd, S.q, stop); }
+    catch (e) { stop.forEach(f => f()); toast('Stream: ' + (e && e.name === 'NotAllowedError' ? 'the Output window was not shared' : (e && e.message) || 'could not start'), 'error'); return; }
+    if (!st.getVideoTracks().length) { stop.forEach(f => f()); toast('Stream: no picture', 'error'); return; }
+    const me = stL = { sid: 0, mr: null, stream: st, stop, t0: Date.now(), upAt: Date.now(), queue: [], busy: false, test: !!test, retry: 0, dests: [] };
+    const err = await stOpen();
+    if (err) { if (stL === me) { stL = null; stop.forEach(f => { try { f(); } catch (e) {} }); } if (err !== 'ended') Swal.fire({ icon: 'error', title: test ? 'The test could not start' : 'Could not go live', text: err }); stDraw(); return; }
+    st.getVideoTracks()[0].addEventListener('ended', () => { if (stL === me) toast('Stream: the picture stopped (the Output window sharing was ended). End the stream and go live again.', 'warning'); });
+    toast(test ? 'Test run: 20 seconds…' : 'You are LIVE', test ? 'info' : 'success');
+    if (test) setTimeout(() => { if (stL === me) stEnd(false); }, 20000);
+    stDraw(); stPoll();
+  }
+  async function stEnd(confirmFirst) {
+    const me = stL; if (!me || me.ending) return;
+    if (confirmFirst && !await ask('End the stream?', 'The viewers see the stream end.', 'End stream')) return;
+    if (stL !== me) return;
+    me.ending = true; stDraw();
+    stStopMr(me);
+    // the last pieces first (up to 5 s), then ffmpeg finishes the stream / the test file
+    for (let i = 0; i < 25 && (me.queue.length || me.busy); i++) await new Promise(r => setTimeout(r, 200));
+    await APP.post('/__stream/stop');
+    if (me.test) { setTimeout(() => stFinish(me), 1500); return; }
+    stFinish(me);
+  }
+  function stFinish(me) {
+    if (stL !== me) return;
+    stL = null;
+    me.stop.forEach(f => { try { f(); } catch (e) {} });
+    stDraw();
+    if (me.test) {
+      recList();
+      const ok = me.last && me.last.kbps > 0;
+      if (!ok) { Swal.fire({ icon: 'error', title: 'The test did not work', text: stWhy(me.last && me.last.log) || 'Nothing was made. Is the hall screen showing?' }); return; }
+      Swal.fire({ title: 'Test run', width: 860, showCloseButton: true, confirmButtonText: 'Looks good', html: `<p class="small">This is what the viewers would get (saved in Hall Media › Recordings).</p><video src="${APP.media('Recordings/' + me.file)}" controls autoplay style="width:100%;border-radius:8px;background:#000"></video>` });
+    } else toast('The stream has ended', 'info');
+  }
+  // the status from the app every second: bitrate, speed, a destination that failed, a drop
+  async function stPoll() {
+    const me = stL; if (!me) return;
+    let j = null; try { j = await (await fetch('/__stream/status', { cache: 'no-store' })).json(); } catch (e) {}
+    if (stL !== me) return;
+    if (j && j.sid === me.sid && me.sid) {
+      me.last = j;
+      if (j.ended && !me.ending) stDropped(me);
+      const slow = j.speed && j.speed < 0.9 && Date.now() - me.upAt > 10000;
+      if (slow && !me.slowWarned) { me.slowWarned = true; toast('Stream: the computer or the internet is not keeping up (' + j.speed + 'x). Try a lower quality or “Lightest”.', 'warning'); }
+      (j.failed || []).forEach(n => { const nm = me.dests[n]; if (nm && !(me.failWarned || (me.failWarned = {}))[n]) { me.failWarned[n] = 1; toast('Stream: ' + nm + ' dropped; the others are still live. Reconnect to try it again.', 'error'); } });
+    }
+    stDraw();
+    setTimeout(stPoll, 1000);
+  }
+  const stReconnect = async () => { const me = stL; if (!me || me.test || me.ending) return; me.failWarned = {}; stStopMr(me); me.sid = 0; await APP.post('/__stream/stop'); me.retry = 0; stDropped(me); };
+  // the page
+  const stLiveMs = () => stL ? Date.now() - stL.t0 : 0;
+  function stDraw() {
+    const me = stL, live = !!(me && !me.test), chip = $('#liveChip');
+    if (chip) { chip.style.display = live ? '' : 'none'; chip.classList.toggle('warn', !!(me && me.reconnecting)); chip.innerHTML = `<i class="bi bi-broadcast"></i> ${me && me.reconnecting ? 'RECONNECTING' : 'LIVE'} ${recClock(stLiveMs())}`; }
+    const sb = $('#tabs button[data-tab="stream"]'); if (sb) sb.classList.toggle('liveon', live);
+    if (!$('#t-stream').classList.contains('on')) return;
+    const go = $('#stGo');
+    go.className = 'btn recgo ' + (live ? 'btn-outline-light' : 'btn-danger');
+    go.innerHTML = live ? '<i class="bi bi-stop-fill"></i> End stream' : '<i class="bi bi-broadcast"></i> Go live';
+    go.disabled = !!(me && (me.test || me.ending));
+    $('#stTest').disabled = !!me; $('#stTest').innerHTML = me && me.test ? '<span class="spinner-border spinner-border-sm"></span> Testing…' : '<i class="bi bi-play-circle"></i> Test run (20 s)';
+    $('#stRe').style.display = live ? '' : 'none'; $('#stRe').disabled = !!(me && (me.reconnecting || me.ending));
+    const L = me && me.last && me.last.sid === me.sid ? me.last : null;
+    const s = $('#stState');
+    s.className = 'recstate' + (me ? me.reconnecting ? ' paused' : ' on' : '');
+    s.innerHTML = !me ? '<b>Not live</b><span>' + (stOnDests().length ? 'To ' + esc(stOnDests().map(d => d.name).join(', ')) : 'Add a destination') + '</span>'
+      : me.ending ? '<b>Ending…</b><span>&nbsp;</span>'
+      : me.reconnecting ? `<b>RECONNECTING ${recClock(stLiveMs())}</b><span>Try ${me.retry}${me.err ? ': ' + esc(me.err) : ''} · ${esc(stWhy(me.last && me.last.log) || 'the connection dropped')}</span>`
+      : `<b>${me.test ? 'TEST' : '● LIVE'} ${recClock(stLiveMs())}</b><span>${me.test ? 'Not live: 20 seconds into Recordings' : 'To ' + esc(me.dests.join(', '))}${L && L.kbps ? ' · ' + (L.kbps / 1000).toFixed(1) + ' Mbps · ' + Math.round(L.fps) + ' fps · ' + L.speed + 'x' : ' · starting…'}</span>`;
+    ['#stSnd', '#stQ', '#stCpu'].forEach(x => { $(x).disabled = !!me; });
+    setPv($('#stPv'), me ? me.stream : null); $('#stPvNone').style.display = me ? 'none' : '';
+    $$('#stDests .stdest').forEach(c => {
+      const d = STRM().dests.find(x => x.id === c.dataset.id); if (!d) return;
+      const i = me && !me.test ? me.dests.indexOf(d.name) : -1, bad = i >= 0 && L && (L.failed || []).includes(i);
+      c.classList.toggle('live', i >= 0 && !bad && !me.reconnecting); c.classList.toggle('bad', !!bad);
+      c.querySelectorAll('input, button').forEach(x => { x.disabled = !!me && !x.matches('[data-a="savekey"], [data-key]'); });
+    });
+    const f = $('#stFF');
+    f.innerHTML = !stFF ? '' : stFF.found ? '<i class="bi bi-check-circle text-success"></i> Ready to stream · ' + esc(stFF.version || 'ffmpeg') : '<i class="bi bi-x-circle text-danger"></i> ffmpeg is missing: reinstall the latest version of the app.';
+  }
+  setInterval(() => { if (stL) stDraw(); }, 1000);
+  let stKey = '';
+  function stOpts(force) {
+    const S = STRM(), k = JSON.stringify([S, stKeys, stEditKey, AUD().inputs, audDevList.map(d => d.deviceId + d.label)]);
+    if (!force && k === stKey) return; stKey = k;
+    $('#stSnd').innerHTML = recSndOpts(); pick($('#stSnd'), S.snd);
+    $('#stQ').value = S.q; $('#stCpu').value = S.cpu;
+    $('#stQHint').textContent = (STQ[S.q] || STQ['1080'])[3];
+    if ($('#stDests').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+    $('#stDests').innerHTML = S.dests.length ? S.dests.map(d => {
+      const v = STSVC[d.svc] || STSVC.custom, saved = stKeys[d.id] && !stEditKey[d.id];
+      return `<div class="stdest${d.on ? ' on' : ''}" data-id="${esc(d.id)}">
+        <div class="stico" style="background:${v[2]}"><i class="bi bi-${v[1]}"></i></div>
+        <div class="flex-grow-1 min-w-0">
+          <div class="d-flex gap-2 align-items-center"><input class="form-control form-control-sm" data-k="name" value="${esc(d.name || v[0])}">
+            <label class="form-check form-switch m-0 small text-nowrap" title="Goes live with Go live"><input class="form-check-input" type="checkbox" data-k="on" ${d.on ? 'checked' : ''}> On</label>
+            <button class="btn btn-sm btn-outline-danger" data-a="del" title="Remove"><i class="bi bi-trash"></i></button></div>
+          <div class="input-group input-group-sm mt-1"><span class="input-group-text">Server</span><input class="form-control" data-k="url" value="${esc(d.url || '')}" placeholder="rtmp://…" spellcheck="false"></div>
+          <div class="mt-1">${saved ? `<span class="stsaved"><i class="bi bi-key-fill"></i> Stream key saved ${esc(stKeys[d.id])}</span> <button class="btn btn-sm btn-link p-0 ms-2" data-a="key">Change</button><button class="btn btn-sm btn-link text-danger p-0 ms-2" data-a="unkey">Remove</button>`
+            : `<div class="input-group input-group-sm"><span class="input-group-text">Stream key</span><input type="password" class="form-control" data-key autocomplete="off" spellcheck="false" placeholder="${d.svc === 'custom' ? 'If the site gives one' : 'Paste it here'}"><button class="btn btn-outline-primary" data-a="savekey">Save</button>${stKeys[d.id] ? '<button class="btn btn-outline-secondary" data-a="nokey">Cancel</button>' : ''}</div>`}</div>
+          <div class="hint mt-1 mb-0">${v[4]}</div>
+        </div></div>`;
+    }).join('') : '<div class="hint">No destination yet: add YouTube, Facebook or another site. You can stream to several at once.</div>';
+    stDraw();
+  }
+  async function stPage() { await Promise.all([audScan(), stKeysLoad(), stCheck()]); stOpts(true); }
+  $('#stGo').onclick = () => stGo(false);
+  $('#stTest').onclick = () => stGo(true);
+  $('#stRe').onclick = stReconnect;
+  $('#stSnd').onchange = () => stSet(r => { r.snd = $('#stSnd').value; });
+  $('#stQ').onchange = () => stSet(r => { r.q = $('#stQ').value; });
+  $('#stCpu').onchange = () => stSet(r => { r.cpu = $('#stCpu').value; });
+  $('#stAdd').onchange = () => {
+    const svc = $('#stAdd').value; $('#stAdd').value = ''; if (!STSVC[svc]) return;
+    const v = STSVC[svc];
+    stSet(r => { const n = r.dests.filter(d => d.svc === svc).length; r.dests.push({ id: 's' + Date.now().toString(36), svc, name: v[0] + (n ? ' ' + (n + 1) : ''), url: v[3], on: true }); });
+  };
+  $('#stDests').onchange = e => {
+    const c = e.target.closest('.stdest'), t = e.target; if (!c || !t.dataset.k) return;
+    stSet(r => { const d = r.dests.find(x => x.id === c.dataset.id); if (!d) return; if (t.dataset.k === 'on') d.on = t.checked; else if (t.dataset.k === 'name') d.name = t.value.trim() || (STSVC[d.svc] || STSVC.custom)[0]; else d.url = t.value.trim(); });
+  };
+  $('#stDests').onkeydown = e => { if (e.key === 'Enter' && e.target.matches('[data-key]')) { e.preventDefault(); e.target.closest('.stdest').querySelector('[data-a="savekey"]').click(); } };
+  $('#stDests').onclick = async e => {
+    const b = e.target.closest('[data-a]'); if (!b) return; const id = b.closest('.stdest').dataset.id, d = STRM().dests.find(x => x.id === id); if (!d) return;
+    if (b.dataset.a === 'savekey') {
+      const inp = b.closest('.stdest').querySelector('[data-key]'), key = inp.value.trim();
+      if (!key) { toast('Paste the stream key first', 'warning'); inp.focus(); return; }
+      const r = await APP.post('/__stream/key', { id, key }); inp.value = '';
+      if (r && r.keys) { stKeys = r.keys; delete stEditKey[id]; toast('Stream key saved on this computer'); stOpts(true); } else toast((r && r.error) || 'Not saved', 'error');
+    } else if (b.dataset.a === 'key') { stEditKey[id] = true; stOpts(true); const k = $(`#stDests .stdest[data-id="${CSS.escape(id)}"] [data-key]`); if (k) k.focus(); }
+    else if (b.dataset.a === 'nokey') { delete stEditKey[id]; stOpts(true); }
+    else if (b.dataset.a === 'unkey') { if (await ask('Remove the stream key of ' + d.name + '?', '', 'Remove')) { const r = await APP.post('/__stream/key', { id, key: '' }); if (r && r.keys) stKeys = r.keys; stOpts(true); } }
+    else if (b.dataset.a === 'del' && await ask('Remove ' + d.name + '?', 'Its stream key is removed from this computer too.', 'Remove')) { await APP.post('/__stream/key', { id, key: '' }); delete stKeys[id]; stSet(r => { r.dests = r.dests.filter(x => x.id !== id); }); }
+  };
+  $('#liveChip').onclick = () => { tab('stream'); stPage(); };
+  $('#tabs button[data-tab="stream"]').addEventListener('click', stPage);
+  APP.onState(() => { if ($('#t-stream').classList.contains('on')) stOpts(); });
+  if ($('#t-stream').classList.contains('on')) stPage(); else { stKeysLoad(); stCheck(); }
+  addEventListener('beforeunload', e => { if (stL) { stEnd(false); e.preventDefault(); e.returnValue = 'The stream is live.'; } });
+
   // ---------- Dashboard: every input as a card: what it shows (on the hall screen, in Preview, or ready), its overlay,
   // Preview / Out / Hide (the same as the bar on top of its own page), and a gear that opens its page
   const DASH = [
     ['lyrics', 'Lyrics', 'music-note-beamed', 'lyrics'], ['bible', 'Bible', 'book', 'bible'], ['pres', 'Slides', 'easel2', 'pres'],
     ['announce', 'Announcement', 'megaphone', 'announce'], ['graphics', 'Graphics', 'window-fullscreen', 'graphics'],
     ['lt', 'Lower third', 'person-badge', 'lt'], ['ticker', 'Ticker', 'newspaper', 'ticker'], ['bug', 'Logo bug', 'patch-check', 'anim'],
-    ['spin', 'Spinning logo', 'arrow-repeat', 'anim'], ['cams', 'Camera', 'camera-video', 'cams'], ['layouts', 'Layout', 'columns-gap', 'layouts'], ['checks', 'Checks', 'clipboard-check', 'checks'], ['rec', 'Record', 'record-circle', 'rec'], ['audio', 'Audio', 'soundwave', 'audio'], ['bg', 'Media', 'image', 'bg'], ['video', 'Video', 'film', 'video'], ['music', 'Music', 'music-note-list', 'music'],
+    ['spin', 'Spinning logo', 'arrow-repeat', 'anim'], ['cams', 'Camera', 'camera-video', 'cams'], ['layouts', 'Layout', 'columns-gap', 'layouts'], ['checks', 'Checks', 'clipboard-check', 'checks'], ['rec', 'Record', 'record-circle', 'rec'], ['stream', 'Stream', 'broadcast', 'stream'], ['audio', 'Audio', 'soundwave', 'audio'], ['bg', 'Media', 'image', 'bg'], ['video', 'Video', 'film', 'video'], ['music', 'Music', 'music-note-list', 'music'],
   ];
   // what a card shows: { st: 'on' | 'pv' | '', text, sub, img, dark }
   function dashOf(sec, s) {
@@ -2975,6 +3240,11 @@
     if (sec === 'rec') {
       const ids = Object.keys(recs), R = REC(), first = ids.map(id => recs[id]).sort((a, b) => a.t0 - b.t0)[0];
       return ids.length ? { st: 'on', big: 'record-fill', text: 'REC ' + recClock(recTime(first)) + (ids.length > 1 ? ' · ' + ids.length + ' files' : ''), sub: ids.map(id => recs[id].label).join(', ') } : { st: '', big: 'record-circle', text: 'Not recording', sub: 'Program' + (R.isos.length ? ' + ' + R.isos.length + ' single' : '') };
+    }
+    if (sec === 'stream') {
+      const D = STRM().dests.filter(d => d.on);
+      if (stL && !stL.test) return { st: 'on', big: 'broadcast', text: (stL.reconnecting ? 'RECONNECTING ' : 'LIVE ') + recClock(stLiveMs()), sub: stL.dests.join(', ') };
+      return { st: '', big: 'broadcast', text: 'Not live', sub: D.length ? 'To ' + D.map(d => d.name).join(', ') : 'Add YouTube, Facebook…' };
     }
     if (sec === 'checks') {
       if (!chkLast) return { st: '', big: 'clipboard-check', text: 'Not checked yet', sub: 'Run the checks before the service' };
@@ -3031,7 +3301,7 @@
       box.innerHTML = DASH.map(([sec, name, ic, page]) => `<div class="dcard" data-sec="${sec}">
         <div class="dhead"><i class="bi bi-${ic}"></i><b>${name}</b><span class="dov"></span><button class="dgear" data-go="${page}" title="Open ${name}"><i class="bi bi-gear"></i></button></div>
         <div class="dthumb"><span class="dst"></span><div class="dimg"></div><div class="dtxt"><b></b><small></small></div></div>
-        <div class="dbtns">${sec === 'rec' ? '<button class="btn btn-sm btn-danger" data-a="rec"><i class="bi bi-record-fill"></i> Record all / Stop</button>' : sec === 'checks' ? '<button class="btn btn-sm btn-primary" data-a="chk"><i class="bi bi-play-circle"></i> Run the checks</button>' : sec === 'audio' ? '<button class="btn btn-sm btn-outline-secondary" data-a="mute" title="Mute / unmute all the app sound (M)"><i class="bi bi-volume-mute"></i> Mute all</button>' : `<button class="btn btn-sm btn-outline-primary" data-a="pv" title="Preview"><i class="bi bi-eye"></i></button><button class="btn btn-sm btn-danger" data-a="out" title="Out"><i class="bi bi-play-fill"></i> Out</button><button class="btn btn-sm btn-outline-secondary" data-a="hide" title="${sec === 'bg' ? 'Black' : 'Hide'}"><i class="bi bi-eye-slash"></i></button>`}${OVDEF[sec] != null ? `<select class="form-select form-select-sm dovsel" title="Which overlay it uses">${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}">Overlay ${n}</option>`).join('')}</select>` : ''}</div>
+        <div class="dbtns">${sec === 'rec' ? '<button class="btn btn-sm btn-danger" data-a="rec"><i class="bi bi-record-fill"></i> Record all / Stop</button>' : sec === 'stream' ? '<button class="btn btn-sm btn-danger" data-a="stream"><i class="bi bi-broadcast"></i> Go live / End</button>' : sec === 'checks' ? '<button class="btn btn-sm btn-primary" data-a="chk"><i class="bi bi-play-circle"></i> Run the checks</button>' : sec === 'audio' ? '<button class="btn btn-sm btn-outline-secondary" data-a="mute" title="Mute / unmute all the app sound (M)"><i class="bi bi-volume-mute"></i> Mute all</button>' : `<button class="btn btn-sm btn-outline-primary" data-a="pv" title="Preview"><i class="bi bi-eye"></i></button><button class="btn btn-sm btn-danger" data-a="out" title="Out"><i class="bi bi-play-fill"></i> Out</button><button class="btn btn-sm btn-outline-secondary" data-a="hide" title="${sec === 'bg' ? 'Black' : 'Hide'}"><i class="bi bi-eye-slash"></i></button>`}${OVDEF[sec] != null ? `<select class="form-select form-select-sm dovsel" title="Which overlay it uses">${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}">Overlay ${n}</option>`).join('')}</select>` : ''}</div>
       </div>`).join('');
     }
     for (const c of box.children) {
@@ -3055,6 +3325,7 @@ if (d.cam) {
     const g = e.target.closest('[data-go]'); if (g) { tab(g.dataset.go); const sec = g.closest('.dcard').dataset.sec; const p = $(`.pob[data-sec="${sec}"]`); if (p) setTimeout(() => p.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50); return; }
     const b = e.target.closest('[data-a]'); if (!b) return;
     if (b.dataset.a === 'rec') return recAll();
+    if (b.dataset.a === 'stream') return stGo(false);
     if (b.dataset.a === 'chk') { tab('checks'); drawChecks(); return chkGo(); }
     if (b.dataset.a === 'mute') return muteSet('all');
     const sec = b.closest('.dcard').dataset.sec, t = $(`.pob[data-sec="${sec}"] [data-a="${b.dataset.a}"]`);
@@ -3077,6 +3348,8 @@ if (d.cam) {
   const KEYACT = [
     ['Show', 'take', 'Take (Preview out)', ['Enter'], () => take()],
     ['Show', 'words', 'Words on / off', ['Space'], () => words()],
+    ['Show', 'takeCut', 'Take with a cut (no transition)', [], () => take(true)],
+    ...[['cut', 'Cut'], ['fade', 'Fade'], ['dip', 'Dip to black'], ['slide', 'Slide'], ['zoom', 'Zoom'], ['wipe', 'Wipe'], ['stinger', 'Stinger']].map(([k, n]) => ['Transitions', 'tr' + k, 'Transition: ' + n, [], () => trSet(k)]),
     ['Show', 'clear', 'Clear the words / slide', ['Escape'], () => clearMain()],
     ['Show', 'black', 'Black background', ['0'], () => setBg({ kind: 'black' })],
     ['Show', 'full', 'Full screen on / off', ['F'], () => setOut({ full: !$('#full').checked, show: true })],
@@ -3098,6 +3371,7 @@ if (d.cam) {
     ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => ['Media', 'bg' + n, 'Media ' + n + ' to Preview', ['F' + n], () => bgs[n - 1] && bgPreview(bgs[n - 1].b)]),
     ['Rundown', 'rdNext', 'Rundown: next to Preview', [], () => $('#rdNext').click()],
     ['Rundown', 'rdGo', 'Rundown: Go', [], () => $('#rdGo').click()],
+    ['Stream', 'streamGo', 'Go live / End the stream (asks first)', [], () => stGo(false)],
     ['Record', 'recAll', 'Record all / Stop all', [], () => recAll()],
     ['Record', 'recProg', 'Record the Program / stop', [], () => recProg()],
     ['Record', 'recPause', 'Pause / resume all recordings', [], () => recPauseAll()],
