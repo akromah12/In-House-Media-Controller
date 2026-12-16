@@ -36,6 +36,9 @@ pub struct Ctx {
 // (change number, state as JSON); BELL wakes the /__events streams when it changes
 static STATE: Mutex<(u64, String)> = Mutex::new((0, String::new()));
 static BELL: Condvar = Condvar::new();
+// the Program feed's last word: when (ms), and { ok, w, h, audio } or { ok: false, err }
+static FEED: Mutex<(u64, Value)> = Mutex::new((0, Value::Null));
+fn now_ms() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0) }
 
 const VIDEO: &[&str] = &["mp4", "m4v", "mov", "webm"];
 const IMAGE: &[&str] = &["png", "jpg", "jpeg", "webp", "gif"];
@@ -109,6 +112,36 @@ fn read_req(r: &mut BufReader<TcpStream>) -> Option<Req> {
 /// called "... - Output" (the hall screen) without asking which window, where WebView2 allows it. Every window of
 /// the app must be made with the same arguments (they share one WebView2), and these keep Tauri's own defaults.
 pub const WV_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required --auto-select-desktop-capture-source=Output";
+// the Program feed: its own WebView2 (its own folder, so its own switches): no fake media UI (with it, recording
+// itself would record the whole screen), itself shared without asking, never slowed down off screen
+pub const FEED_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --auto-accept-this-tab-capture --autoplay-policy=no-user-gesture-required --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --disable-background-timer-throttling";
+
+/// the Program feed (Windows): output.html as the main hall screen sees it, in a window off screen at the Program size
+/// (Settings › Program output). It records itself and sends the pieces to ffmpeg (stream.rs feed_jobs). Opened again at
+/// a new size, it is only resized.
+fn feed_open(ctx: &Ctx, w: u32, h: u32) -> Value {
+    if !cfg!(windows) { return json!({ "error": "unsupported" }); }
+    let (w, h) = (w.clamp(640, 3840) / 2 * 2, h.clamp(360, 2160) / 2 * 2);
+    if let Some(win) = ctx.app.get_webview_window("feed") {
+        let _ = win.set_size(tauri::PhysicalSize::new(w, h));
+        return json!({ "ok": true, "w": w, "h": h });
+    }
+    let name = ctx.app.get_webview_window("control").and_then(|c| c.title().ok()).unwrap_or_default();
+    let u = format!("http://127.0.0.1:{}/output.html?feed=1&screen=1", ctx.port);
+    let Ok(url) = u.parse::<tauri::Url>() else { return json!({ "error": "bad address" }) };
+    let b = tauri::WebviewWindowBuilder::new(&ctx.app, "feed", tauri::WebviewUrl::External(url))
+        .title(format!("{} - Program feed", name)).decorations(false).skip_taskbar(true).focused(false).resizable(false)
+        .position(-12000.0, -12000.0).inner_size(w as f64, h as f64)
+        .data_directory(ctx.conf.join("feed-webview")).additional_browser_args(FEED_ARGS);
+    match b.build() {
+        Ok(win) => {
+            let _ = win.set_size(tauri::PhysicalSize::new(w, h));
+            let _ = win.set_position(tauri::PhysicalPosition::new(-12000, -12000));
+            json!({ "ok": true, "w": w, "h": h })
+        }
+        Err(e) => json!({ "error": format!("The Program feed could not open: {}", e) }),
+    }
+}
 
 fn body_json(r: &mut BufReader<TcpStream>, req: &Req, max: u64) -> Option<Value> {
     if req.len > max { return None; }
@@ -216,8 +249,16 @@ fn route(req: &Req, r: &mut BufReader<TcpStream>, o: &mut Out, ctx: &Ctx) -> std
         "/__stream/key" if post => { let v = match body_json(r, req, 8192) { Some(b) => crate::stream::key_set(&ctx.conf, &b), None => json!({ "error": "bad request" }) }; o.json(&v) }
         "/__stream/start" if post => { let v = match body_json(r, req, 65536) { Some(b) => crate::stream::start(&ctx.conf, &ctx.media, &b), None => json!({ "error": "bad request" }) }; o.json(&v) }
         "/__stream/add" if post => { let v = crate::stream::add(req.q("sid").parse().unwrap_or(0), r, req.len); o.json(&v) }
-        "/__stream/stop" if post => { crate::stream::stop(); o.json(&json!({ "ok": true })) }
-        "/__stream/status" => { let v = crate::stream::status(); o.json(&v) }
+        "/__stream/stop" if post => { let k = req.q("kind"); let k = if k == "rec" { "rec" } else { "stream" }; if req.q("soft") == "1" { crate::stream::release(k); } else { crate::stream::stop(k); } o.json(&json!({ "ok": true })) }
+        "/__stream/status" => { let v = crate::stream::status(&req.q("kind")); o.json(&v) }
+        "/__stream/devices" => { let v = json!({ "devices": crate::stream::devices() }); o.json(&v) }
+        // the Program feed (Windows): a window of its own, off screen at the Program size, that records itself
+        "/__feed/open" if post => { let v = feed_open(ctx, req.q("w").parse().unwrap_or(1920), req.q("h").parse().unwrap_or(1080)); o.json(&v) }
+        "/__feed/close" if post => { if let Some(w) = ctx.app.get_webview_window("feed") { let _ = w.close(); } *FEED.lock().unwrap() = (0, json!(null)); o.json(&json!({ "ok": true })) }
+        "/__feed/status" if post => { let b = body_json(r, req, 4096).unwrap_or(json!(null)); *FEED.lock().unwrap() = (now_ms(), b); o.json(&json!({ "ok": true })) }
+        "/__feed/status" => { let (t, v) = FEED.lock().unwrap().clone(); let open = ctx.app.get_webview_window("feed").is_some(); o.json(&json!({ "open": open, "age": if t == 0 { u64::MAX } else { now_ms().saturating_sub(t) }, "feed": v })) }
+        "/__feed/jobs" => { let v = crate::stream::feed_jobs(); o.json(&v) }
+        "/__feed/pause" if post => { let v = crate::stream::pause(req.q("sid").parse().unwrap_or(0), req.q("on") == "1"); o.json(&v) }
         "/__media" => { let v = media_list(&ctx.media); o.json(&v) }
         "/__media/open" if post => { let s = req.q("sub"); open_folder(&if MEDIA_DIRS.contains(&s.as_str()) { ctx.media.join(&s) } else { ctx.media.clone() }); o.json(&json!({ "ok": true })) }
         "/__media/add" if post => { let v = media_add(&ctx.media, &req.q("to")); o.json(&v) }

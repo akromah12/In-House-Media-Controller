@@ -8,6 +8,7 @@
   // a cue sent to other screens only leaves this one on what it showed (state.held, common.js)
   function viewOf(s) { const h = VIEW === 'program' && s.held && s.held[SCREEN]; return h ? Object.assign({}, s, { program: h }) : s; }
   const SMALL = Q.has('small');                       // inside the Control window: no sound
+  const FEED = Q.has('feed');                       // the Program feed (Stream / Record): it records itself, with its sound
   document.body.classList.toggle('small', SMALL);
 
   const stage = $('#stage');
@@ -91,7 +92,7 @@
   };
 
   // Audio › Mute: the app's sound to the hall (videos here; music is played by the Control window)
-  const hallMute = s => { const m = (s.settings && s.settings.mute) || {}; return !!(m.all || m.video); };
+  const hallMute = s => { if (FEED) return false; const m = (s.settings && s.settings.mute) || {}; return !!(m.all || m.video); };
   function bgEl(b) {
     if (b.kind === 'image') { const i = document.createElement('img'); i.src = b.src; return i; }
     if (b.kind === 'video') {
@@ -285,4 +286,95 @@
     setTimeout(() => { if (L.fx.key === k) L.fx.set(null); }, 7600);
   }
   APP.onState(render);
+
+  // ---------- the Program feed (Windows; ?feed=1): this page, in a window of its own off screen at the Program size
+  // (Settings › Program output), records itself: the picture and its own sound (the videos, and the music, played
+  // here too but not out loud). Each stream / recording the app runs gets the pieces (stream.rs feed_jobs; ffmpeg
+  // adds the sound input). Recording itself needs no window capture, so it works on every computer.
+  if (FEED) {
+    // the music, as the Control window plays it (state.music), into the feed only
+    const au = new Audio(); au.preload = 'auto';
+    let mFade = 0;
+    const mAt = m => !m ? 0 : m.paused ? (m.pos || 0) : (m.pos || 0) + (Date.now() - (m.at || Date.now())) / 1000;
+    function music(s) {
+      const m = s.music;
+      if (!m) {
+        if (!au.paused && !mFade) { const v0 = au.volume, t0 = Date.now(); mFade = setInterval(() => { const k = Math.min(1, (Date.now() - t0) / 400); au.volume = v0 * (1 - k); if (k >= 1) { clearInterval(mFade); mFade = 0; au.pause(); } }, 40); }
+        return;
+      }
+      if (mFade) { clearInterval(mFade); mFade = 0; }
+      if (au.dataset.src !== m.src) { au.dataset.src = m.src; au.src = m.src; }
+      au.loop = !!m.loop; au.volume = Math.max(0, Math.min(1, m.vol == null ? 0.8 : m.vol));
+      let t = mAt(m); if (m.loop && au.duration) t %= au.duration;
+      if (au.readyState && Math.abs(au.currentTime - t) > 0.8) try { au.currentTime = t; } catch (e) {}
+      if (m.paused) au.pause(); else if (au.paused && !au.ended) au.play().catch(() => {});
+    }
+    au.onloadedmetadata = () => music(APP.state);
+    APP.onState(music); music(APP.state);
+
+    // this page, recorded by itself
+    const PQ = { '2160': [3840, 2160], '1080': [1920, 1080], '720': [1280, 720] };
+    const want = () => PQ[APP.state.settings.progQ] || PQ['1080'];
+    let cap = null, err = '';
+    function report() {
+      const v = cap && cap.getVideoTracks()[0], s = v ? v.getSettings() : {};
+      APP.post('/__feed/status', cap ? { ok: true, w: s.width || 0, h: s.height || 0, audio: cap.getAudioTracks().length, vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio } : { ok: false, err });
+    }
+    async function capture() {
+      try {
+        const st = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: { ideal: 30, max: 30 }, width: { ideal: want()[0] }, height: { ideal: want()[1] } },
+          audio: { suppressLocalAudioPlayback: true, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+          preferCurrentTab: true, selfBrowserSurface: 'include', systemAudio: 'exclude', surfaceSwitching: 'exclude', monitorTypeSurfaces: 'exclude',
+        });
+        const v = st.getVideoTracks()[0], s = v.getSettings();
+        if (s.displaySurface && s.displaySurface !== 'browser') { st.getTracks().forEach(t => t.stop()); throw new Error('it shared the ' + s.displaySurface + ', not the Program'); }
+        cap = st; err = '';
+        v.addEventListener('ended', () => { cap = null; err = 'the Program recording stopped'; report(); setTimeout(capture, 1500); });
+      } catch (e) { cap = null; err = (e && ((e.name ? e.name + ': ' : '') + e.message)) || 'could not record the Program'; setTimeout(capture, 4000); }
+      report();
+    }
+    setInterval(report, 2000);
+
+    // the jobs: a recorder each, its pieces in order to ffmpeg
+    const mime = ['video/webm;codecs=h264,opus', 'video/webm;codecs=avc1,opus', 'video/x-matroska;codecs=avc1,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+    const run = {};
+    async function flush(j) {
+      if (j.busy) return; j.busy = true;
+      while (j.q.length && !j.dead) {
+        try {
+          const r = await (await fetch('/__stream/add?sid=' + j.sid, { method: 'POST', headers: { 'X-App': '1' }, body: j.q[0] })).json();
+          if (r.ended) { j.dead = true; j.q = []; halt(j); break; }
+          if (!r.ok) throw new Error(r.error || 'not sent');
+          j.q.shift();
+        } catch (e) { await new Promise(r => setTimeout(r, 500)); }
+      }
+      j.busy = false;
+    }
+    function halt(j) { try { if (j.mr.state !== 'inactive') j.mr.stop(); } catch (e) {} }
+    async function jobs() {
+      let L;
+      try { L = (await (await fetch('/__feed/jobs', { cache: 'no-store' })).json()).jobs || []; } catch (e) { return; }
+      const ids = new Set(L.map(x => String(x.sid)));
+      Object.keys(run).forEach(id => { if (!ids.has(id)) { halt(run[id]); delete run[id]; } });
+      for (const x of L) {
+        let j = run[x.sid];
+        if (!j && cap) {
+          try {
+            const mr = new MediaRecorder(cap, Object.assign({ videoBitsPerSecond: x.vb || 12e6, audioBitsPerSecond: 256000 }, mime ? { mimeType: mime } : {}));
+            j = run[x.sid] = { sid: x.sid, mr, q: [], busy: false, dead: false };
+            const me = j;
+            mr.ondataavailable = e => { if (e.data && e.data.size && !me.dead) { me.q.push(e.data); flush(me); } };
+            mr.start(1000);
+          } catch (e) { err = 'recorder: ' + e.message; report(); }
+        }
+        if (j && j.mr.state !== 'inactive') {
+          if (x.paused && j.mr.state === 'recording') j.mr.pause();
+          else if (!x.paused && j.mr.state === 'paused') j.mr.resume();
+        }
+      }
+    }
+    setInterval(jobs, 300);
+    capture();
+  }
 })();

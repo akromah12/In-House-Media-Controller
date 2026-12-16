@@ -457,7 +457,7 @@
               <div class="recstate" id="recProgState"></div>
               <div class="ms-auto d-flex gap-1"><select id="recProgSnd" class="form-select form-select-sm" title="Sound: the mixer feed is best (Audio)"></select><select id="recProgQ" class="form-select form-select-sm w-auto"><option value="2160">4K</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select></div>
             </div>
-            <p class="hint mt-2 mb-0">If a list of windows comes up, pick the <b>Output</b> window. The hall screen must be showing (not hidden).</p>
+            <p class="hint mt-2 mb-0">The Program at the size set in <b>Settings › Program output</b>, with the sound you pick. (Mac: if a list of windows comes up, pick the <b>Output</b> window.)</p>
           </section>
           <section class="setsec"><header><i class="bi bi-camera-reels"></i><div><h6>Single recordings</h6><p>A camera, a screen, or a sound input, each in its own file (e.g. the pulpit camera for the sermon video).</p></div><button class="btn btn-sm btn-outline-primary ms-auto" id="recAddIso"><i class="bi bi-plus-lg"></i> Add a single recording</button></header>
             <div id="recIsos"></div>
@@ -487,7 +487,7 @@
               <select id="stCpu" class="form-select form-select-sm w-auto" title="How hard the computer works on the picture"><option value="veryfast">Best picture</option><option value="superfast">Balanced</option><option value="ultrafast">Lightest on the computer</option></select>
               <span class="hint" id="stQHint"></span>
             </div>
-            <p class="hint mt-2 mb-0">If a list of windows comes up, pick the <b>Output</b> window. The hall screen must be showing (not hidden). Without a sound picked, the stream has silence.</p>
+            <p class="hint mt-2 mb-0">The Program at the size set in <b>Settings › Program output</b>, with its own sound (videos, music) and the sound input you pick (the mixer feed is best). (Mac: if a list of windows comes up, pick the <b>Output</b> window.)</p>
             <p class="hint mt-1 mb-0" id="stFF"></p>
           </section>
         </div>
@@ -538,6 +538,7 @@
         <a href="#set-sources"><i class="bi bi-plug"></i> Lyrics and Bible</a>
         <a href="#set-songs"><i class="bi bi-folder2-open"></i> Song library</a>
         <a href="#set-screen"><i class="bi bi-display"></i> Lyrics screen</a>
+        <a href="#set-output"><i class="bi bi-badge-4k"></i> Program output</a>
         <a href="#designs"><i class="bi bi-palette"></i> Designs</a>
         <a href="#set-keys"><i class="bi bi-keyboard"></i> Shortcuts</a>
         <a href="#share"><i class="bi bi-broadcast"></i> Share</a>
@@ -570,6 +571,14 @@
           <label>Footer, right <input id="footR" class="form-control form-control-sm" placeholder="as in the graphic   (- = none)"></label>
         </div>
         <div class="form-check form-switch mt-2 mb-0"><input class="form-check-input" type="checkbox" id="ownBg"><label class="form-check-label" for="ownBg">Words and verses keep their own background (off: your hall background shows behind them)</label></div>
+      </section>
+
+      <section class="setsec" id="set-output">
+        <header><i class="bi bi-badge-4k"></i><div><h6>Program output</h6><p>The size of the Program that Stream and Record send: what the viewers get, whatever size the hall screens are.</p></div></header>
+        <div class="grid2">
+          <label>Program size <select id="setProgQ" class="form-select form-select-sm"><option value="2160">4K (3840 × 2160)</option><option value="1080">1080p Full HD (1920 × 1080)</option><option value="720">720p (1280 × 720)</option></select></label>
+        </div>
+        <p class="hint mb-0">Like OBS or vMix: whatever is in Program goes to the stream, the recording and every hall screen (a rundown cue set for some screens only stays on those screens). 4K needs a strong computer and about 25 Mbps upload; Facebook and Twitch take up to 1080p. Windows: the app makes the Program itself, nothing to pick. Mac: pick the Output window if asked.</p>
       </section>
 
       <section class="setsec" id="designs">

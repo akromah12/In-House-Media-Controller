@@ -54,7 +54,7 @@ fn main() {
         .expect("could not start")
         .run(|app, e| {
             // the app is closing: a live stream is ended properly
-            if matches!(e, RunEvent::Exit) { stream::stop(); }
+            if matches!(e, RunEvent::Exit) { stream::stop_all(); }
             if let RunEvent::WindowEvent { label, event, .. } = e {
                 match event {
                     // the Output is never closed by accident (Alt+F4 on the hall screen): it is hidden, Control shows it again

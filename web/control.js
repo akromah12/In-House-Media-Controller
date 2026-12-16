@@ -94,6 +94,7 @@
     $('#words').firstChild.textContent = s.program.words === false ? 'Words off' : 'Words on';
     $('#stinger').checked = !!s.settings.stinger;
     $('#ownBg').checked = !!s.settings.ownBg;
+    if ($('#setProgQ')) $('#setProgQ').value = ['2160', '1080', '720'].includes(s.settings.progQ) ? s.settings.progQ : '1080';
     if (document.activeElement !== $('#setLd')) $('#setLd').value = s.settings.ld || '';
     if (document.activeElement !== $('#setBs')) $('#setBs').value = s.settings.bs || '';
     $$('.tile').forEach(t => { t.classList.toggle('live', t.dataset.key === bgKey(s.program.bg)); t.classList.toggle('pvbg', !!s.preview.bg && t.dataset.key === bgKey(s.preview.bg)); });
@@ -847,6 +848,7 @@
   $('#shareBtn').onclick = () => { tab('settings'); $('#share').scrollIntoView({ behavior: 'smooth' }); if (!$('#shareBtn').classList.contains('on')) $('#shareOn').click(); };
   shareGet();
   $('#ownBg').onchange = () => APP.change(s => { s.settings.ownBg = $('#ownBg').checked; });
+  $('#setProgQ').onchange = () => { const v = $('#setProgQ').value; APP.change(s => { s.settings.progQ = v; }); if (typeof feedBusy === 'function' && feedBusy()) toast('The new Program size is used from the next time you go live or record', 'info'); };
 
   // ---------- the hall screen (which display, full screen, shown)
   let out = { visible: true, output: {} };
@@ -2764,6 +2766,73 @@
   $('#tabs button[data-tab="checks"]').addEventListener('click', () => { drawChecks(); if (!chkR) chkGo(); });
   if ($('#t-checks').classList.contains('on')) { drawChecks(); chkGo(); }
 
+  // ---------- the Program feed (Windows): Stream and Record get the Program from a window of its own, off screen, at
+  // the size set in Settings › Program output (720p, 1080p or 4K), whatever size the hall screens are. It records
+  // itself (output.js ?feed=1), so no window has to be shared. The sound input is taken by ffmpeg from the computer.
+  const PROGQ = { '2160': [3840, 2160, '4K'], '1080': [1920, 1080, '1080p'], '720': [1280, 720, '720p'] };
+  const progQ = () => PROGQ[APP.state.settings.progQ] ? APP.state.settings.progQ : '1080';
+  const FEEDOK = /Windows/.test(navigator.userAgent) && !/[?&]nofeed\b/.test(location.search);
+  const feedBusy = () => !!(stL || recs.prog);
+  async function feedUp() {
+    const [w, h] = PROGQ[progQ()];
+    if (!feedBusy()) {
+      const r = await APP.post('/__feed/open?w=' + w + '&h=' + h);
+      if (!r || !r.ok) return { err: (r && r.error) || 'The Program feed could not open.' };
+    }
+    for (let i = 0; i < 48; i++) {
+      let j = null; try { j = await (await fetch('/__feed/status', { cache: 'no-store' })).json(); } catch (e) {}
+      const f = j && j.feed;
+      if (f && j.age < 3000) {
+        if (f.ok && f.w) return { ok: true, f };
+        if (!f.ok && i > 16) return { err: 'The Program feed could not record itself: ' + (f.err || 'no answer') };
+      }
+      await new Promise(r => setTimeout(r, 250));
+    }
+    return { err: 'The Program feed did not start in 12 seconds.' };
+  }
+  function feedIdle() { if (FEEDOK && !feedBusy()) APP.post('/__feed/close'); }
+  // the sound input, by the name the computer gives it (ffmpeg finds it by that name); ch: one channel of it
+  function sndDev(snd) {
+    if (!snd) return { dev: '', ch: 0 };
+    if (snd.startsWith('dev:')) { const d = audDevList.find(x => x.deviceId === snd.slice(4)); return { dev: d ? d.label : '', ch: 0, miss: !d || !d.label }; }
+    if (snd.startsWith('in:')) { const i = AUD().inputs.find(x => x.id === snd.slice(3)), d = i && audDevList.find(x => x.deviceId === i.dev); return { dev: d ? d.label : '', ch: i && i.ch ? +i.ch : 0, miss: !d || !d.label }; }
+    return { dev: '', ch: 0 };
+  }
+  // Record › Program through the feed: ffmpeg makes the file (an MP4 that plays even if the computer stops halfway)
+  async function recFeedBegin(label, snd, stamp) {
+    await audScan();
+    const sd = sndDev(snd); if (sd.miss) { toast(label + ': the sound input is not there (unplugged?). Pick it again.', 'error'); return false; }
+    const f = await feedUp(); if (f.err) { toast(label + ': ' + f.err, 'error'); return false; }
+    const q = progQ(), [w, h, bps] = RECQ[q] || RECQ['1080'];
+    const r = await APP.post('/__stream/start', { kind: 'rec', feed: true, w, h, fps: 30, vk: Math.round(bps / 1000), ak: 192, preset: 'veryfast', snd: f.f.audio > 0, dev: sd.dev, ch: sd.ch, name: (REC().name || 'Recording').trim() + ' ' + (stamp || recStamp()) + ' - ' + label });
+    if (!r || !r.ok) { toast(label + ': ' + ((r && r.error) || 'could not start'), 'error'); feedIdle(); return false; }
+    const sid = r.sid;
+    const mr = { state: 'recording', pause() { this.state = 'paused'; APP.post('/__feed/pause?sid=' + sid + '&on=1'); }, resume() { this.state = 'recording'; APP.post('/__feed/pause?sid=' + sid + '&on=0'); }, stop() {} };
+    const me = recs.prog = { mr, feed: true, sid, file: r.file, t0: Date.now(), pausedAt: 0, pausedMs: 0, size: 0, queue: [], busy: false, stop: [], warned: false, stream: null, label, res: w + '×' + h };
+    const poll = async () => {
+      if (recs.prog !== me) return;
+      let j = null; try { j = await (await fetch('/__stream/status?kind=rec', { cache: 'no-store' })).json(); } catch (e) {}
+      if (recs.prog !== me) return;
+      if (j && j.sid === me.sid) {
+        me.size = j.size || me.size; me.last = j;
+        if (j.speed && j.speed < 0.9 && Date.now() - me.t0 > 15000 && !me.slowWarned) { me.slowWarned = true; toast(label + ': the computer is not keeping up (' + j.speed + 'x). Try a smaller Program size (Settings › Program output).', 'warning'); }
+        if (j.ended) { delete recs.prog; recDraw(); recList(); feedIdle(); Swal.fire({ icon: 'error', title: 'The Program recording stopped', text: stWhy(j.log) || 'ffmpeg ended by itself. What was recorded is in Recordings.' }); return; }
+      }
+      setTimeout(poll, 1000);
+    };
+    poll(); recDraw(); recList();
+    return true;
+  }
+  async function recFeedEnd(me) {
+    await APP.post('/__stream/stop?kind=rec&soft=1');
+    await new Promise(r => setTimeout(r, 2200));      // the feed sends its last piece
+    await APP.post('/__stream/stop?kind=rec');
+    await new Promise(r => setTimeout(r, 1500));
+    let j = null; try { j = await (await fetch('/__stream/status?kind=rec', { cache: 'no-store' })).json(); } catch (e) {}
+    toast('Saved: ' + me.file + (j && j.size ? ' (' + recSize(j.size) + ')' : ''), 'success');
+    recList(); feedIdle();
+  }
+
   // ---------- Record: the Program (the hall screen as the hall sees it: the Output window) and single recordings (any
   // camera, a screen or window, or a sound input on its own), each into its own video file in Hall Media › Recordings,
   // all at once (Record all) or one by one. Sent to the app every 2 s while recording (server.rs rec_add): a long
@@ -2814,6 +2883,7 @@
   // one recording: id 'prog' or a single recording's id
   async function recBegin(id, label, pic, snd, q, stamp) {
     if (recs[id]) return true;
+    if (id === 'prog' && FEEDOK) return recFeedBegin(label, snd, stamp);
     if (!pic && !snd) { toast(label + ': pick the picture or the sound to record', 'warning'); return false; }
     if (!window.MediaRecorder) { toast('Recording is not possible here', 'error'); return false; }
     const stop = []; let st;
@@ -2858,6 +2928,7 @@
   function recEnd(id) {
     const me = recs[id]; if (!me) return;
     delete recs[id];
+    if (me.feed) { recDraw(); recFeedEnd(me); return; }
     try { if (me.mr.state !== 'inactive') me.mr.stop(); } catch (e) {}
     me.stop.forEach(f => { try { f(); } catch (e) {} });
     recDraw();
@@ -2888,10 +2959,10 @@
   const pick = (sel, v) => { sel.value = [...sel.options].some(o => o.value === v) ? v : ''; };
   let recKey = '';
   function recOpts(force) {
-    const R = REC(), k = JSON.stringify([R, picCams().map(c => c.id + c.name), AUD().inputs, audDevList.map(d => d.deviceId + d.label)]);
+    const R = REC(), k = JSON.stringify([R, progQ(), picCams().map(c => c.id + c.name), AUD().inputs, audDevList.map(d => d.deviceId + d.label)]);
     if (!force && k === recKey) return; recKey = k;
     $('#recProgSnd').innerHTML = recSndOpts(); pick($('#recProgSnd'), R.prog.snd);
-    $('#recProgQ').value = R.prog.q;
+    $('#recProgQ').value = FEEDOK ? progQ() : R.prog.q; $('#recProgQ').title = FEEDOK ? 'The Program size: Settings › Program output' : 'Picture size';
     if (document.activeElement !== $('#recName')) $('#recName').value = R.name;
     if ($('#recIsos').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
     $('#recIsos').innerHTML = R.isos.length ? R.isos.map(x => `<div class="isocard" data-id="${esc(x.id)}">
@@ -2927,8 +2998,8 @@
     $('#recProgPause').disabled = !P;
     $('#recProgState').className = 'recstate' + (P ? P.mr.state === 'paused' ? ' paused' : ' on' : '');
     $('#recProgState').innerHTML = P ? recState(P) : '<b>Not recording</b><span>The hall screen as the hall sees it</span>';
-    ['#recProgSnd', '#recProgQ'].forEach(s => { $(s).disabled = !!P; });
-    setPv($('#recPv'), P ? P.stream : null); $('#recPvNone').style.display = P && P.stream.getVideoTracks().length ? 'none' : '';
+    ['#recProgSnd', '#recProgQ'].forEach(s => { $(s).disabled = !!P || (s === '#recProgQ' && FEEDOK); });
+    setPv($('#recPv'), P ? P.stream : null); $('#recPvNone').style.display = P && P.stream && P.stream.getVideoTracks().length ? 'none' : ''; $('#recPvNone span').textContent = P && P.feed ? 'Recording the Program feed · ' + P.res : 'The Program shows here while it records';
     $$('#recIsos .isocard').forEach(c => {
       const me = recs[c.dataset.id];
       c.classList.toggle('on', !!me);
@@ -3017,13 +3088,16 @@
   }
   // to ffmpeg: start (again) with the picture and sound already captured
   async function stOpen() {
-    const me = stL, S = STRM(), [w, h, vk] = STQ[S.q] || STQ['1080'];
+    const me = stL, S = STRM(), [w, h, vk] = STQ[me.feed ? progQ() : S.q] || STQ['1080'];
     const dests = me.test ? [] : stOnDests().map(d => ({ id: d.id, name: d.name || STSVC[d.svc][0], url: d.url || '' }));
-    const snd = me.stream.getAudioTracks().length > 0;
-    const r = await APP.post('/__stream/start', { dests, w, h, fps: 30, vk, ak: 160, preset: S.cpu, snd, test: me.test, name: (REC().name || 'Service') + ' ' + recStamp() + ' - Stream test' });
+    const snd = me.feed ? me.feed.audio > 0 : me.stream.getAudioTracks().length > 0;
+    const sd = me.feed ? sndDev(S.snd) : { dev: '', ch: 0 };
+    if (sd.miss) return 'The sound input is not there (unplugged?): pick it again.';
+    const r = await APP.post('/__stream/start', { kind: 'stream', feed: !!me.feed, dests, w, h, fps: 30, vk, ak: 160, preset: S.cpu, snd, dev: sd.dev, ch: sd.ch, test: me.test, name: (REC().name || 'Service') + ' ' + recStamp() + ' - Stream test' });
     if (!r || !r.ok) return (r && r.error) || 'The app did not answer';
     if (stL !== me) { APP.post('/__stream/stop'); return 'ended'; }
     me.sid = r.sid; me.file = r.test || ''; me.queue = []; me.dests = dests.map(d => d.name);
+    if (me.feed) return '';            // the Program feed sends the pieces (output.js)
     const mime = stMime();
     let mr;
     try { mr = new MediaRecorder(me.stream, Object.assign({ audioBitsPerSecond: 192000, videoBitsPerSecond: Math.max(vk * 2000, 6e6) }, mime ? { mimeType: mime } : {})); }
@@ -3077,18 +3151,25 @@
       if (!D.length) { toast('Turn on a destination first', 'warning'); tab('stream'); stPage(); return; }
       const nokey = D.filter(d => d.svc !== 'custom' && !stKeys[d.id]), noaddr = D.filter(d => !/^rtmps?:\/\//.test(d.url || ''));
       if (nokey.length || noaddr.length) { Swal.fire({ icon: 'warning', title: 'Not ready', html: [...nokey.map(d => esc(d.name) + ': save its stream key'), ...noaddr.map(d => esc(d.name) + ': the server address must start with rtmp:// or rtmps://')].join('<br>') }); tab('stream'); stPage(); return; }
-      if (STRM().q === '2160' && D.some(d => d.svc === 'facebook' || d.svc === 'twitch') && !await ask('Stream in 4K?', 'Facebook and Twitch take up to 1080p and may refuse 4K. Pick 1080p for them, or stream 4K to YouTube only.', 'Go on in 4K')) return;
+      if ((FEEDOK ? progQ() : STRM().q) === '2160' && D.some(d => d.svc === 'facebook' || d.svc === 'twitch') && !await ask('Stream in 4K?', 'Facebook and Twitch take up to 1080p and may refuse 4K. Pick 1080p for them, or stream 4K to YouTube only.', 'Go on in 4K')) return;
       if (!await ask('Go live now?', 'To ' + D.map(d => d.name).join(', ') + '. Everyone watching there sees the hall screen from now.', 'Go live')) return;
     }
     const stop = [], S = STRM();
-    let st;
-    try { st = await recStream('program', S.snd, S.q, stop); }
-    catch (e) { stop.forEach(f => f()); toast('Stream: ' + (e && e.name === 'NotAllowedError' ? 'the Output window was not shared' : (e && e.message) || 'could not start'), 'error'); return; }
-    if (!st.getVideoTracks().length) { stop.forEach(f => f()); toast('Stream: no picture', 'error'); return; }
-    const me = stL = { sid: 0, mr: null, stream: st, stop, t0: Date.now(), upAt: Date.now(), queue: [], busy: false, test: !!test, retry: 0, dests: [] };
+    let st = null, feed = null;
+    if (FEEDOK) {
+      await audScan();
+      const f = await feedUp();
+      if (f.err) { Swal.fire({ icon: 'error', title: test ? 'The test could not start' : 'Could not go live', text: f.err }); return; }
+      feed = f.f;
+    } else {
+      try { st = await recStream('program', S.snd, S.q, stop); }
+      catch (e) { stop.forEach(f => f()); toast('Stream: ' + (e && e.name === 'NotAllowedError' ? 'the Output window was not shared' : (e && e.message) || 'could not start'), 'error'); return; }
+      if (!st.getVideoTracks().length) { stop.forEach(f => f()); toast('Stream: no picture', 'error'); return; }
+    }
+    const me = stL = { sid: 0, mr: null, stream: st, feed, stop, t0: Date.now(), upAt: Date.now(), queue: [], busy: false, test: !!test, retry: 0, dests: [] };
     const err = await stOpen();
     if (err) { if (stL === me) { stL = null; stop.forEach(f => { try { f(); } catch (e) {} }); } if (err !== 'ended') Swal.fire({ icon: 'error', title: test ? 'The test could not start' : 'Could not go live', text: err }); stDraw(); return; }
-    st.getVideoTracks()[0].addEventListener('ended', () => { if (stL === me) toast('Stream: the picture stopped (the Output window sharing was ended). End the stream and go live again.', 'warning'); });
+    if (st) st.getVideoTracks()[0].addEventListener('ended', () => { if (stL === me) toast('Stream: the picture stopped (the Output window sharing was ended). End the stream and go live again.', 'warning'); });
     toast(test ? 'Test run: 20 seconds…' : 'You are LIVE', test ? 'info' : 'success');
     if (test) setTimeout(() => { if (stL === me) stEnd(false); }, 20000);
     stDraw(); stPoll();
@@ -3100,6 +3181,7 @@
     me.ending = true; stDraw();
     stStopMr(me);
     // the last pieces first (up to 5 s), then ffmpeg finishes the stream / the test file
+    if (me.feed) { await APP.post('/__stream/stop?soft=1'); await new Promise(r => setTimeout(r, 2200)); }
     for (let i = 0; i < 25 && (me.queue.length || me.busy); i++) await new Promise(r => setTimeout(r, 200));
     await APP.post('/__stream/stop');
     if (me.test) { setTimeout(() => stFinish(me), 1500); return; }
@@ -3108,6 +3190,7 @@
   function stFinish(me) {
     if (stL !== me) return;
     stL = null;
+    if (me.feed) feedIdle();
     me.stop.forEach(f => { try { f(); } catch (e) {} });
     stDraw();
     if (me.test) {
@@ -3153,8 +3236,9 @@
       : me.ending ? '<b>Ending…</b><span>&nbsp;</span>'
       : me.reconnecting ? `<b>RECONNECTING ${recClock(stLiveMs())}</b><span>Try ${me.retry}${me.err ? ': ' + esc(me.err) : ''} · ${esc(stWhy(me.last && me.last.log) || 'the connection dropped')}</span>`
       : `<b>${me.test ? 'TEST' : '● LIVE'} ${recClock(stLiveMs())}</b><span>${me.test ? 'Not live: 20 seconds into Recordings' : 'To ' + esc(me.dests.join(', '))}${L && L.kbps ? ' · ' + (L.kbps / 1000).toFixed(1) + ' Mbps · ' + Math.round(L.fps) + ' fps · ' + L.speed + 'x' : ' · starting…'}</span>`;
-    ['#stSnd', '#stQ', '#stCpu'].forEach(x => { $(x).disabled = !!me; });
-    setPv($('#stPv'), me ? me.stream : null); $('#stPvNone').style.display = me ? 'none' : '';
+    ['#stSnd', '#stQ', '#stCpu'].forEach(x => { $(x).disabled = !!me || (x === '#stQ' && FEEDOK); });
+    setPv($('#stPv'), me ? me.stream : null); $('#stPvNone').style.display = me && me.stream ? 'none' : '';
+    $('#stPvNone span').textContent = me && me.feed ? 'Sending the Program feed · ' + (STQ[progQ()] || STQ['1080']).slice(0, 2).join('×') : 'The Program shows here while it is live';
     $$('#stDests .stdest').forEach(c => {
       const d = STRM().dests.find(x => x.id === c.dataset.id); if (!d) return;
       const i = me && !me.test ? me.dests.indexOf(d.name) : -1, bad = i >= 0 && L && (L.failed || []).includes(i);
@@ -3167,11 +3251,11 @@
   setInterval(() => { if (stL) stDraw(); }, 1000);
   let stKey = '';
   function stOpts(force) {
-    const S = STRM(), k = JSON.stringify([S, stKeys, stEditKey, AUD().inputs, audDevList.map(d => d.deviceId + d.label)]);
+    const S = STRM(), k = JSON.stringify([S, progQ(), stKeys, stEditKey, AUD().inputs, audDevList.map(d => d.deviceId + d.label)]);
     if (!force && k === stKey) return; stKey = k;
     $('#stSnd').innerHTML = recSndOpts(); pick($('#stSnd'), S.snd);
-    $('#stQ').value = S.q; $('#stCpu').value = S.cpu;
-    $('#stQHint').textContent = (STQ[S.q] || STQ['1080'])[3];
+    $('#stQ').value = FEEDOK ? progQ() : S.q; $('#stCpu').value = S.cpu;
+    $('#stQHint').textContent = (STQ[FEEDOK ? progQ() : S.q] || STQ['1080'])[3] + (FEEDOK ? ' · size: Settings › Program output' : '');
     if ($('#stDests').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
     $('#stDests').innerHTML = S.dests.length ? S.dests.map(d => {
       const v = STSVC[d.svc] || STSVC.custom, saved = stKeys[d.id] && !stEditKey[d.id];
