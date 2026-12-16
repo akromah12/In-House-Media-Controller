@@ -99,6 +99,7 @@
       const v = document.createElement('video');
       v.src = b.src; v.autoplay = true; v.playsInline = true; v.loop = b.loop !== false;
       v.muted = SMALL || VIEW !== 'program' || !b.sound || hallMute(APP.state); v.dataset.snd = b.sound ? '1' : '';
+      if (!SMALL && VIEW === 'program') APP.level(v, b.src);        // Even out the sound
       v.addEventListener('canplay', () => v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }), { once: true });
       v.addEventListener('loadedmetadata', () => vsync(viewOf(APP.state)));
       return v;
@@ -292,6 +293,9 @@
   // here too but not out loud). Each stream / recording the app runs gets the pieces (stream.rs feed_jobs; ffmpeg
   // adds the sound input). Recording itself needs no window capture, so it works on every computer.
   if (FEED) {
+    // how loud the feed is, every second, to the Control window (it warns when a stream / recording goes silent)
+    const lvBc = window.BroadcastChannel ? new BroadcastChannel('feed-level') : null;
+    if (lvBc) setInterval(() => { try { lvBc.postMessage({ db: APP.levelNow(), t: Date.now() }); } catch (e) {} }, 1000);
     // the music, as the Control window plays it (state.music), into the feed only
     const au = new Audio(); au.preload = 'auto';
     let mFade = 0;
@@ -303,7 +307,7 @@
         return;
       }
       if (mFade) { clearInterval(mFade); mFade = 0; }
-      if (au.dataset.src !== m.src) { au.dataset.src = m.src; au.src = m.src; }
+      if (au.dataset.src !== m.src) { au.dataset.src = m.src; au.src = m.src; APP.level(au, m.src); }
       au.loop = !!m.loop; au.volume = Math.max(0, Math.min(1, m.vol == null ? 0.8 : m.vol)); au.muted = !!m.muted;
       let t = mAt(m); if (m.loop && au.duration) t %= au.duration;
       if (au.readyState && Math.abs(au.currentTime - t) > 0.8) try { au.currentTime = t; } catch (e) {}

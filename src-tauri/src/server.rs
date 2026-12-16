@@ -263,6 +263,7 @@ fn route(req: &Req, r: &mut BufReader<TcpStream>, o: &mut Out, ctx: &Ctx) -> std
         "/__media/open" if post => { let s = req.q("sub"); open_folder(&if MEDIA_DIRS.contains(&s.as_str()) { ctx.media.join(&s) } else { ctx.media.clone() }); o.json(&json!({ "ok": true })) }
         "/__media/add" if post => { let v = media_add(&ctx.media, &req.q("to")); o.json(&v) }
         "/__media/delete" if post => { let v = media_delete(&ctx.media, &req.q("name")); o.json(&v) }
+        "/__media/level" if post => { let v = media_level(&ctx.media, &req.q("name")); o.json(&v) }
         "/__bibleshow" => bibleshow(req, o),
         p if p.starts_with("/__file/") => match media_name(&p[8..]) { Some(n) => stream_file(req, o, &ctx.media.join(n)), None => o.status(404) },
         p if p.starts_with("/gfx/") => static_file(req, o, &ctx.brand.join("gfx"), &p[5..]),
@@ -488,6 +489,13 @@ fn media_delete(dir: &Path, name: &str) -> Value {
     while q.exists() { q = d.join(format!("{} ({}).{}", stem, k, ext)); k += 1; }
     let moved = fs::rename(&p, &q).is_ok() || (fs::copy(&p, &q).is_ok() && fs::remove_file(&p).is_ok());
     if moved { json!({ "ok": true }) } else { let _ = fs::remove_file(&q); json!({ "error": "It could not be deleted: it is in use. Take it off the screens and try again." }) }
+}
+/// How loud a Hall Media video or song is (mean dB), for Even out the sound. lv: null = no sound in it / no ffmpeg.
+fn media_level(dir: &Path, name: &str) -> Value {
+    let Some(n) = media_name(name) else { return json!({ "error": "That is not a Hall Media file." }) };
+    let p = dir.join(&n);
+    if !p.is_file() { return json!({ "error": "The file is not there any more." }); }
+    match crate::stream::level(&p) { Some(db) => json!({ "ok": true, "lv": db }), None => json!({ "ok": true, "lv": Value::Null }) }
 }
 /// Add files: the operator picks files anywhere; each is copied into its folder (pictures: Backgrounds, or Logos when
 /// to = Logos; music: Music; videos: Videos). A name already there gets " (2)".

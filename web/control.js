@@ -137,7 +137,7 @@
   // the transition (beside Take): settings.trans = { k: cut | fade | dip | slide | zoom | wipe | stinger, ms }
   const trK = s => ((s.settings.trans || {}).k) || 'fade';
   const take = (cut, keepMain) => APP.change(s => {
-    if (!keepMain) { s.program.main = liveMain(s.preview.main); s.program.words = true; }
+    if (!keepMain) { s.program.main = liveMain(s.preview.main); s.program.words = true; if (s.settings.pvEmpty !== false) s.preview.main = null; }   // Preview then holds only what is next
     if (s.preview.bg) { s.program.bg = s.preview.bg; s.preview.bg = null; vstart(s, s.program.bg); if (s.settings.stinger) s.fx = { kind: 'stinger', id: Date.now() }; }
     if (s.preview.music) { mstart(s, s.preview.music); s.preview.music = null; }
     s.preview.ov.forEach((o, i) => { if (o) { s.program.ov[i] = o; s.program.ovLast[i] = o; s.preview.ov[i] = null; } });
@@ -1875,6 +1875,28 @@
     if (t.program.bg && t.program.bg.src === src) t.program.bg.sound = !a.mute;
     if (t.music && t.music.src === src) { t.music.vol = a.vol; t.music.muted = !!a.mute; }
   });
+  // Even out the sound: each Hall Media video and song is measured once, in the background, one at a time
+  // (settings.levels[src] = its mean dB, null = no sound in it); the hall screens, the feed and the music use it
+  const lvTried = new Set(); let lvBusy = false;
+  async function lvMeasure() {
+    const s = APP.state; if (lvBusy || s.settings.evenSound === false || typeof allMedia === 'undefined' || !allMedia.length) return;
+    const L = s.settings.levels || {}, cues = (s.rundown || []).map(it => it.cue || {});
+    const src = [...(s.videoList || []).map(v => v.src), ...(s.musicList || []).map(m => m.src), s.music && s.music.src, s.preview.music && s.preview.music.src,
+      ...[s.program.bg, s.preview.bg, ...cues.map(c => c.bg)].map(b => b && b.kind === 'video' && b.src), ...cues.map(c => c.music && c.music.src)]
+      .find(x => x && x.startsWith('/__file/') && !(x in L) && !lvTried.has(x));
+    if (!src) return;
+    lvTried.add(src);
+    const f = allMedia.find(i => APP.media(i.name) === src); if (!f) return lvMeasure();
+    lvBusy = true;
+    try {
+      const r = await APP.post('/__media/level?name=' + encodeURIComponent(f.name));
+      if (r && r.ok) await APP.change(t => { t.settings.levels = t.settings.levels || {}; t.settings.levels[src] = typeof r.lv === 'number' ? Math.round(r.lv * 10) / 10 : null; });
+    } finally { lvBusy = false; setTimeout(lvMeasure, 300); }
+  }
+  APP.onState(() => { lvMeasure(); });
+  $('#setEven').onchange = () => APP.change(t => { t.settings.evenSound = $('#setEven').checked; });
+  APP.onState(s => { $('#setEven').checked = s.settings.evenSound !== false; $('#setPvEmpty').checked = s.settings.pvEmpty !== false; });
+  $('#setPvEmpty').onchange = () => APP.change(t => { t.settings.pvEmpty = $('#setPvEmpty').checked; });
   // the sound of each row (mute button, volume), kept up to date without drawing the list again
   const iaHtml = src => { const a = IA(src); return `<button data-a="mute" class="ia-m${a.mute ? ' muted' : ''}" title="Sound on / off for this item"><i class="bi bi-volume-${a.mute ? 'mute' : 'up'}-fill"></i></button><input type="range" class="ia-v" data-a="vol" min="0" max="100" value="${Math.round(a.vol * 100)}" title="Volume of this item">`; };
   function iaRows() {
@@ -2005,7 +2027,7 @@
   function msync(s) {
     const m = s.music;
     if (!m) { if (!au.paused && !mFading) au.pause(); return; }
-    if (au.dataset.src !== m.src) { au.dataset.src = m.src; au.src = m.src; }
+    if (au.dataset.src !== m.src) { au.dataset.src = m.src; au.src = m.src; APP.level(au, m.src); }
     au.loop = !!m.loop;
     if (!mFading) au.volume = Math.max(0, Math.min(1, m.vol == null ? 0.8 : m.vol));
     au.muted = !!(m.muted || (s.settings.mute || {}).all || (s.settings.mute || {}).music);
@@ -3113,9 +3135,9 @@
   const recPauseAll = () => { const ids = Object.keys(recs), anyRec = ids.some(id => recs[id].mr.state === 'recording'); ids.forEach(id => { if ((recs[id].mr.state === 'recording') === anyRec) recPauseOne(id); }); };
   // the page
   const recPicOpts = () => '<option value="">No picture (sound only)</option>' + picCams().map(c => `<option value="cam:${esc(c.id)}">Camera: ${esc(c.name)}</option>`).join('') + '<option value="screen">A screen or window</option>';
-  function recSndOpts() {
+  function recSndOpts(prog) {
     const used = new Set(AUD().inputs.map(i => i.dev));
-    return '<option value="">No sound</option>' + AUD().inputs.map(i => `<option value="in:${esc(i.id)}">${esc(i.name)} (Audio)</option>`).join('') + audDevList.filter(d => !used.has(d.deviceId)).map((d, i) => `<option value="dev:${esc(d.deviceId)}">${esc(audDevName(d, i))}</option>`).join('');
+    return '<option value="">' + (prog && FEEDOK ? 'Program sound only (no extra input)' : 'No sound') + '</option>' + AUD().inputs.map(i => `<option value="in:${esc(i.id)}">${esc(i.name)} (Audio)</option>`).join('') + audDevList.filter(d => !used.has(d.deviceId)).map((d, i) => `<option value="dev:${esc(d.deviceId)}">${esc(audDevName(d, i))}</option>`).join('');
   }
   const recQOpts = '<option value="2160">4K</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option>';
   const pick = (sel, v) => { sel.value = [...sel.options].some(o => o.value === v) ? v : ''; };
@@ -3123,7 +3145,7 @@
   function recOpts(force) {
     const R = REC(), k = JSON.stringify([R, progQ(), picCams().map(c => c.id + c.name), AUD().inputs, audDevList.map(d => d.deviceId + d.label)]);
     if (!force && k === recKey) return; recKey = k;
-    $('#recProgSnd').innerHTML = recSndOpts(); pick($('#recProgSnd'), R.prog.snd);
+    $('#recProgSnd').innerHTML = recSndOpts(true); pick($('#recProgSnd'), R.prog.snd);
     $('#recProgQ').value = FEEDOK ? progQ() : R.prog.q; $('#recProgQ').title = FEEDOK ? 'The Program size: Settings › Program output' : 'Picture size';
     if (document.activeElement !== $('#recName')) $('#recName').value = R.name;
     if ($('#recIsos').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
@@ -3412,10 +3434,26 @@
   }
   setInterval(() => { if (stL) stDraw(); }, 1000);
   let stKey = '';
+  // Silence warning: while streaming or recording the Program with no extra sound input (only the videos and music),
+  // the Program feed says how loud it is every second; 10 s under -50 dB gives a warning once (again after sound came
+  // back). With a microphone / mixer picked, quiet videos and music are normal (someone is speaking), so no warning.
+  if (window.BroadcastChannel) {
+    let quietFrom = 0, warned = false;
+    new BroadcastChannel('feed-level').onmessage = e => {
+      const d = e.data || {}, on = (stL && !stL.test && !STRM().snd) || (recs.prog && !REC().prog.snd);
+      if (!on || d.db == null) { quietFrom = 0; warned = false; return; }
+      if (d.db > -50) { quietFrom = 0; warned = false; return; }
+      if (!quietFrom) quietFrom = Date.now();
+      if (!warned && Date.now() - quietFrom >= 10000) {
+        warned = true;
+        Swal.fire({ toast: true, position: 'bottom-end', timer: 8000, showConfirmButton: false, icon: 'warning', title: 'No sound on the stream / recording for 10 s', text: 'Nothing is playing: start music or a video, or pick a microphone (Stream / Record › sound).' });
+      }
+    };
+  }
   function stOpts(force) {
     const S = STRM(), k = JSON.stringify([S, progQ(), stKeys, stEditKey, AUD().inputs, audDevList.map(d => d.deviceId + d.label)]);
     if (!force && k === stKey) return; stKey = k;
-    $('#stSnd').innerHTML = recSndOpts(); pick($('#stSnd'), S.snd);
+    $('#stSnd').innerHTML = recSndOpts(true); pick($('#stSnd'), S.snd);
     $('#stQ').value = FEEDOK ? progQ() : S.q; $('#stCpu').value = S.cpu;
     $('#stQHint').textContent = (STQ[FEEDOK ? progQ() : S.q] || STQ['1080'])[3] + (FEEDOK ? ' · size: Settings › Program output' : '');
     if ($('#stDests').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;

@@ -578,3 +578,6 @@ details summary { cursor: pointer; }
 .menupick.off { opacity: .55; }
 .menupick .form-check-label i { margin-right: 4px; opacity: .8; }
 .side [hidden] { display: none !important; }
+
+/* sample text in an empty box (placeholder): dim and slanted, so it is never taken for something typed */
+.form-control::placeholder, input::placeholder, textarea::placeholder { opacity: .45; font-style: italic; }

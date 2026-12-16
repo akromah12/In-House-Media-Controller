@@ -55,6 +55,26 @@ fn command(p: &Path) -> Command {
     c
 }
 
+/// how loud a Hall Media video or song is (Settings › Sound › Even out the sound): ffmpeg's mean volume in dB over its
+/// first 5 minutes. None: no sound in it, or no ffmpeg.
+pub fn level(p: &Path) -> Option<f64> {
+    let ff = ffmpeg()?;
+    let out = command(&ff)
+        .args(["-hide_banner", "-nostdin", "-t", "300", "-i"])
+        .arg(p)
+        .args(["-vn", "-sn", "-dn", "-af", "volumedetect", "-f", "null", "-"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .ok()?;
+    let e = String::from_utf8_lossy(&out.stderr);
+    let i = e.find("mean_volume:")?;
+    let num: String = e[i + 12..].trim_start().chars().take_while(|c| c.is_ascii_digit() || *c == '-' || *c == '.').collect();
+    let v: f64 = num.parse().ok()?;
+    if v.is_finite() && v > -90.0 { Some(v) } else { None }
+}
+
 /// is ffmpeg there, and which version (for the Stream page and the Checks)
 pub fn check() -> Value {
     let Some(p) = ffmpeg() else { return json!({ "found": false }) };

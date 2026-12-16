@@ -56,6 +56,43 @@
   }
   // a page part that fails to draw is logged, and the rest of the page still loads
   A.onState = fn => { subs.push(fn); if (A.rev >= 0) try { fn(A.state); } catch (e) { console.error(e); } };
+  // ---------- Even out the sound (Settings › Program output; on unless turned off): every video and song plays at about
+  // the same loudness. The app measures each Hall Media file once (/__media/level: its mean dB, kept in
+  // settings.levels[src]); here it is turned up or down to LV_TARGET (at most 12 dB either way) and through a limiter,
+  // so nothing distorts. Its own volume slider still works on top.
+  const LV_TARGET = -18;
+  let lvCtx = null, lvOut = null, lvMeter = null;
+  // how loud the videos and music of this page are now (dB, -100 = silent; null = no sound has played here yet)
+  A.levelNow = () => {
+    if (!lvMeter || !lvCtx || lvCtx.state !== 'running') return null;
+    const b = new Float32Array(lvMeter.fftSize); lvMeter.getFloatTimeDomainData(b);
+    let e = 0; for (let i = 0; i < b.length; i++) e += b[i] * b[i];
+    const r = Math.sqrt(e / b.length); return r > 0 ? Math.max(-100, 20 * Math.log10(r)) : -100;
+  };
+  const lvEls = new Set();
+  A.levelGain = src => {
+    const st = (A.state && A.state.settings) || {};
+    if (st.evenSound === false) return 1;
+    const db = (st.levels || {})[src];
+    return typeof db === 'number' ? Math.pow(10, Math.max(-12, Math.min(12, LV_TARGET - db)) / 20) : 1;
+  };
+  function lvTry(el) {
+    try {
+      if (!lvCtx) {
+        lvCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const l = lvCtx.createDynamicsCompressor();
+        l.threshold.value = -2; l.knee.value = 0; l.ratio.value = 20; l.attack.value = 0.002; l.release.value = 0.2;
+        l.connect(lvCtx.destination); lvOut = l;
+        lvMeter = lvCtx.createAnalyser(); lvMeter.fftSize = 2048; l.connect(lvMeter);
+      }
+      // the sound goes through here only once it can play (never cut off while waiting)
+      if (lvCtx.state !== 'running') { lvCtx.resume().then(() => lvEls.forEach(lvTry)).catch(() => {}); if (!el.__lg) return; }
+      if (!el.__lg) { const n = lvCtx.createMediaElementSource(el); el.__lg = lvCtx.createGain(); n.connect(el.__lg); el.__lg.connect(lvOut); }
+      el.__lg.gain.value = A.levelGain(el.dataset.lsrc || '');
+    } catch (e) {}
+  }
+  A.level = (el, src) => { if (!el || !window.AudioContext) return; el.dataset.lsrc = src || ''; lvEls.add(el); lvTry(el); };
+  subs.push(() => lvEls.forEach(el => { if (el.tagName === 'VIDEO' && !el.isConnected) lvEls.delete(el); else lvTry(el); }));
   // change the state: fn edits a copy, which is sent to the server (every page, this one too, gets it back)
   A.change = async fn => {
     const old = A.state.program, before = JSON.stringify(old), s = clone(A.state); fn(s);

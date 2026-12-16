@@ -212,10 +212,10 @@
       <div class="now" id="biNow"></div>
       <details class="mt-2"><summary class="small text-body-secondary">Type a verse yourself</summary>
         <div class="grid2 mt-2">
-          <label>Reference <input id="biRef" class="form-control form-control-sm" placeholder="John 3:16"></label>
+          <label>Reference <input id="biRef" class="form-control form-control-sm" placeholder="e.g. John 3:16"></label>
           <label>Version <input id="biVer" class="form-control form-control-sm" placeholder="KJV"></label>
         </div>
-        <label class="d-block mt-2">Text <textarea id="biText" rows="3" class="form-control form-control-sm" placeholder="For God so loved the world..."></textarea></label>
+        <label class="d-block mt-2">Text <textarea id="biText" rows="3" class="form-control form-control-sm" placeholder="e.g. For God so loved the world..."></textarea></label>
         <button class="btn btn-sm btn-outline-secondary mt-2" id="biTyped">Verse to Preview</button>
       </details>
     </div>
@@ -299,8 +299,8 @@
     <div class="tab" id="t-announce">
       <div class="pob" data-sec="announce"></div>
       <div class="grid2">
-        <label>Small line above <input id="anKicker" class="form-control form-control-sm" placeholder="Announcement"></label>
-        <label>Headline <input id="anHead" class="form-control form-control-sm" placeholder="Youth Camp 2027"></label>
+        <label>Small line above <input id="anKicker" class="form-control form-control-sm" placeholder="e.g. Announcement"></label>
+        <label>Headline <input id="anHead" class="form-control form-control-sm" placeholder="e.g. Youth Camp 2027"></label>
       </div>
       <label class="d-block mt-2">Details <textarea id="anBody" rows="3" class="form-control form-control-sm"></textarea></label>
       <div class="grid2 mt-2">
@@ -455,7 +455,7 @@
       <div class="d-flex align-items-center gap-2 mb-3 flex-wrap">
         <button class="btn btn-danger recgo" id="recAll"><i class="bi bi-record-fill"></i> Record all</button>
         <button class="btn btn-outline-secondary" id="recPauseAll" disabled><i class="bi bi-pause-fill"></i> Pause all</button>
-        <label class="input-group input-group-sm w-auto ms-auto"><span class="input-group-text">File names</span><input id="recName" class="form-control form-control-sm" style="width:160px" placeholder="Service"><span class="input-group-text">+ date, time, what</span></label>
+        <label class="input-group input-group-sm w-auto ms-auto"><span class="input-group-text">File names</span><input id="recName" class="form-control form-control-sm" style="width:160px" placeholder="e.g. Service"><span class="input-group-text">+ date, time, what</span></label>
       </div>
       <div class="row g-3">
         <div class="col-xl-7">
@@ -587,6 +587,8 @@
       <section class="setsec" id="set-output">
         <header><i class="bi bi-badge-4k"></i><div><h6>Program output</h6><p>The size of the Program that Stream and Record send: what the viewers get, whatever size the hall screens are.</p></div></header>
         <div class="grid2">
+          <div class="form-check form-switch m-0 align-self-end"><input class="form-check-input" type="checkbox" id="setEven" checked><label class="form-check-label" for="setEven" title="The app measures each video and song once, then turns the quiet ones up and the loud ones down, so the hall, the stream and the recording do not jump in volume. Each item's own volume slider still works on top.">Even out the sound: videos and music at about the same loudness</label></div>
+          <div class="form-check form-switch m-0 align-self-end"><input class="form-check-input" type="checkbox" id="setPvEmpty" checked><label class="form-check-label" for="setPvEmpty" title="After Take, Preview is emptied of the words / verse / slide / graphic that went out, so nothing old can go out again by mistake with the next cue.">Empty Preview after Take</label></div>
           <label>Program size <select id="setProgQ" class="form-select form-select-sm"><option value="2160">4K (3840 × 2160)</option><option value="1080">1080p Full HD (1920 × 1080)</option><option value="720">720p (1280 × 720)</option></select></label>
         </div>
         <p class="hint mb-0">Like OBS or vMix: whatever is in Program goes to the stream, the recording and every hall screen (a rundown cue set for some screens only stays on those screens). 4K needs a strong computer and about 25 Mbps upload; Facebook and Twitch take up to 1080p. Windows: the app makes the Program itself, nothing to pick. Mac: pick the Output window if asked.</p>
@@ -633,7 +635,7 @@
               <h6 class="mt-2">Text</h6>
               <select id="dsEl" class="form-select form-select-sm"></select>
               <div class="form-check form-switch mt-1"><input class="form-check-input" type="checkbox" id="dsShow"><label class="form-check-label" for="dsShow">Show it</label></div>
-              <label id="dsTextL">Its words <input id="dsText" class="form-control form-control-sm" placeholder="ANZGAC Camp Meeting 2026"></label>
+              <label id="dsTextL">Its words <input id="dsText" class="form-control form-control-sm" placeholder="e.g. ANZGAC Camp Meeting 2026"></label>
               <div class="grid2">
                 <label>Font <select id="dsFont" class="form-select form-select-sm"></select></label>
                 <label>Size <input type="number" class="form-control form-control-sm" id="dsSize" min="10" max="240" step="2"></label>
