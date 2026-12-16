@@ -110,6 +110,16 @@
     </div>
 
     <div class="tab" id="t-rundown">
+      <div class="toolbar rdlists">
+        <label class="m-0"><i class="bi bi-collection"></i> Rundown <select id="rdLists" class="form-select form-select-sm" title="Pick the rundown for this service"></select></label>
+        <button class="btn btn-sm btn-outline-secondary" id="rdListNew" title="A new, empty rundown (the others are kept)"><i class="bi bi-plus-lg"></i> New rundown</button>
+        <button class="btn btn-sm btn-outline-secondary" id="rdListRen"><i class="bi bi-pencil"></i> Rename</button>
+        <button class="btn btn-sm btn-outline-secondary" id="rdListDup" title="A copy of this rundown, to change for the next service"><i class="bi bi-copy"></i> Duplicate</button>
+        <button class="btn btn-sm btn-outline-danger" id="rdListDel" title="Delete this rundown and its cues"><i class="bi bi-trash"></i> Delete</button>
+        <button class="btn btn-sm btn-outline-secondary" id="rdListExp" title="Save this rundown as a file (to keep, or for another computer)"><i class="bi bi-download"></i> Export</button>
+        <button class="btn btn-sm btn-outline-secondary" id="rdListImp" title="Add a rundown from an exported file"><i class="bi bi-upload"></i> Import</button>
+        <input type="file" id="rdListFile" accept=".json,application/json" hidden>
+      </div>
       <div class="toolbar">
         <button class="btn btn-primary" id="rdNext" title="The next cue to Preview"><i class="bi bi-skip-forward-fill"></i> Next to Preview</button>
         <button class="btn btn-danger" id="rdGo" title="The cue in Preview out (Take)"><i class="bi bi-play-fill"></i> Go</button>
@@ -120,7 +130,7 @@
           <button class="btn btn-sm btn-primary" id="rdNew" title="Add a lower third, a speaker with photo, an announcement, a graphic or a heading"><i class="bi bi-plus-lg"></i> Add</button>
           <button class="btn btn-sm btn-outline-secondary" id="rdAdd" title="Add what is in Preview now as a cue"><i class="bi bi-plus-lg"></i> Add Preview as a cue</button>
           <button class="btn btn-sm btn-outline-secondary" id="rdNote" title="A heading or a note (it shows nothing)"><i class="bi bi-type"></i> Add a heading</button>
-          <button class="btn btn-sm btn-outline-secondary" id="rdClear"><i class="bi bi-x-lg"></i> Clear</button>
+          <button class="btn btn-sm btn-outline-secondary" id="rdClear" title="Take every cue out of this rundown (the rundown stays)"><i class="bi bi-x-lg"></i> Clear</button>
         </div>
       </div>
       <div class="rundown" id="rdList"></div>

@@ -1365,6 +1365,69 @@
   $('#rdPickList').onmousedown = e => { e.preventDefault(); const d = e.target.closest('.rpi'); if (d) rdPickGo(+d.dataset.i); };
   $('#rdNote').onclick = async () => { const label = await askText('Heading', 'Opening'); if (label) APP.change(t => { t.rundown.push({ id: Date.now(), label, head: true, cue: {} }); }); };
   $('#rdClear').onclick = async () => { if (await ask('Clear the rundown?', 'Every cue is taken out.', 'Clear')) { rdAt = rdLive = -1; store.set('rdAt', -1); store.set('rdLive', -1); APP.change(t => { t.rundown = []; }); } };
+  // ---------- several rundowns (as in the livestream app): one per service or session, pick one, New, Rename,
+  // Duplicate, Delete, Export / Import a file. The one in use is state.rundown (everything else works on it as before);
+  // the others are kept in state.rdLists { cur, lists: [{ id, name, items }] } (the one in use has items: null there).
+  const rdL = s => { const r = s.rdLists && Array.isArray(s.rdLists.lists) && s.rdLists.lists.length ? s.rdLists : { cur: 'r1', lists: [{ id: 'r1', name: 'Rundown', items: null }] }; if (!r.lists.some(x => x.id === r.cur)) r.cur = r.lists[0].id; return r; };
+  const rdUid = () => 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  const rdFresh = it => (it || []).map((x, k) => Object.assign(clone(x), { id: Date.now() + k }));
+  // keeps the one in use in its place in the list, and makes id the one in use
+  function rdSwitch(t, id) {
+    const r = t.rdLists = rdL(t);
+    const now = r.lists.find(x => x.id === r.cur); if (now) now.items = null;
+    const nx = r.lists.find(x => x.id === id); if (!nx || id === r.cur) return;
+    if (now) now.items = t.rundown || [];
+    t.rundown = nx.items || []; nx.items = null; r.cur = id;
+  }
+  const rdReset = () => { rdAt = rdLive = -1; store.set('rdAt', -1); store.set('rdLive', -1); };
+  function rdListsDraw(s) {
+    const r = rdL(s), sel = $('#rdLists'); if (!sel) return;
+    const k = JSON.stringify([r.cur, r.lists.map(x => [x.id, x.name, x.id === r.cur ? (s.rundown || []).length : (x.items || []).length])]);
+    if (sel.dataset.k === k) return; sel.dataset.k = k;
+    sel.innerHTML = r.lists.map(x => { const n = (x.id === r.cur ? s.rundown || [] : x.items || []).filter(y => !y.head).length; return `<option value="${esc(x.id)}"${x.id === r.cur ? ' selected' : ''}>${esc(x.name)} (${n})</option>`; }).join('');
+    $('#rdListDel').disabled = r.lists.length < 2;
+  }
+  APP.onState(rdListsDraw); rdListsDraw(APP.state);
+  $('#rdLists').onchange = e => { const id = e.target.value; rdReset(); APP.change(t => rdSwitch(t, id)); };
+  $('#rdListNew').onclick = async () => {
+    const n = await askText('Name for the new rundown', 'Service ' + (rdL(APP.state).lists.length + 1)); if (!n || !n.trim()) return;
+    const id = rdUid(); rdReset();
+    APP.change(t => { const r = t.rdLists = rdL(t); r.lists.push({ id, name: n.trim().slice(0, 80), items: [] }); rdSwitch(t, id); });
+  };
+  $('#rdListRen').onclick = async () => {
+    const r = rdL(APP.state), L = r.lists.find(x => x.id === r.cur);
+    const n = await askText('Rename the rundown', L.name); if (!n || !n.trim()) return;
+    APP.change(t => { const q = t.rdLists = rdL(t); q.lists.find(x => x.id === q.cur).name = n.trim().slice(0, 80); });
+  };
+  $('#rdListDup').onclick = () => {
+    const id = rdUid(); rdReset();
+    APP.change(t => { const r = t.rdLists = rdL(t), L = r.lists.find(x => x.id === r.cur); r.lists.splice(r.lists.indexOf(L) + 1, 0, { id, name: L.name + ' (copy)', items: rdFresh(t.rundown) }); rdSwitch(t, id); });
+  };
+  $('#rdListDel').onclick = async () => {
+    const r = rdL(APP.state), L = r.lists.find(x => x.id === r.cur);
+    if (r.lists.length < 2) { toast('Keep at least one rundown (use Clear to empty it)', 'info'); return; }
+    if (!(await ask('Delete the rundown "' + L.name + '"?', 'It and all its cues are deleted. This cannot be undone (Export it first to keep a copy).', 'Delete'))) return;
+    rdReset();
+    APP.change(t => { const q = t.rdLists = rdL(t), i = q.lists.findIndex(x => x.id === q.cur), nx = q.lists[i + 1] || q.lists[i - 1]; t.rundown = nx.items || []; nx.items = null; q.lists.splice(i, 1); q.cur = nx.id; });
+  };
+  $('#rdListExp').onclick = () => {
+    const r = rdL(APP.state), L = r.lists.find(x => x.id === r.cur);
+    const blob = new Blob([JSON.stringify({ app: 'In House Media Controller', lists: [{ name: L.name, items: APP.state.rundown || [] }] }, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (L.name.replace(/[^\w\- ]/g, '').trim() || 'Rundown') + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  };
+  $('#rdListImp').onclick = () => $('#rdListFile').click();
+  $('#rdListFile').onchange = e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    f.text().then(txt => {
+      let lists; try { const d = JSON.parse(txt); lists = d.lists || (Array.isArray(d.items) ? [d] : null); } catch (x) {}
+      lists = (lists || []).filter(l => l && Array.isArray(l.items) && l.items.every(y => y && typeof y === 'object' && (y.head || y.cue)));
+      if (!lists.length) { Swal.fire({ icon: 'error', title: 'Not a rundown', text: 'That file is not an In House rundown export.' }); return; }
+      const add = lists.map(l => ({ id: rdUid(), name: String(l.name || 'Imported rundown').slice(0, 80), items: rdFresh(l.items) }));
+      rdReset();
+      APP.change(t => { const r = t.rdLists = rdL(t); add.forEach(x => r.lists.push(x)); rdSwitch(t, add[add.length - 1].id); });
+      toast('Imported: ' + add.map(x => x.name).join(', '));
+    });
+  };
   let rdDrawn = '', rdDrag = null;
   function rdBtns(it) {
     const multi = scrAll().length > 1, to = (it.to || []).filter(id => scrIds().includes(id));
