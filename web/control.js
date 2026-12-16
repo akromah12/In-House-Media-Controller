@@ -2659,6 +2659,8 @@
     });
   }
 
+  // the Program feed (Stream / Record / Master) is a Windows window of its own; set here, before the Audio page can draw
+  const FEEDOK = /Windows/.test(navigator.userAgent) && !/[?&]nofeed\b/.test(location.search);
   // ---------- Master (the feed window mixes it: output.js): settings.audio.master = { vol, mute, prog, progMute } (dB)
   const mDb = v => { v = v == null ? 0 : +v; return v <= -60 ? 'off' : (v > 0 ? '+' : '') + v.toFixed(1).replace(/\.0$/, '') + ' dB'; };
   const MST = () => Object.assign({ vol: 0, mute: false, prog: 0, progMute: false }, AUD().master || {});
@@ -3028,7 +3030,6 @@
   // itself (output.js ?feed=1), so no window has to be shared. The sound input is taken by ffmpeg from the computer.
   const PROGQ = { '2160': [3840, 2160, '4K'], '1080': [1920, 1080, '1080p'], '720': [1280, 720, '720p'] };
   const progQ = () => PROGQ[APP.state.settings.progQ] ? APP.state.settings.progQ : '1080';
-  const FEEDOK = /Windows/.test(navigator.userAgent) && !/[?&]nofeed\b/.test(location.search);
   const feedBusy = () => !!(stL || recs.prog);
   async function feedUp() {
     const [w, h] = PROGQ[progQ()];
