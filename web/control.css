@@ -581,3 +581,15 @@ details summary { cursor: pointer; }
 
 /* sample text in an empty box (placeholder): dim and slanted, so it is never taken for something typed */
 .form-control::placeholder, input::placeholder, textarea::placeholder { opacity: .45; font-style: italic; }
+
+/* Audio › Master: a strip each for Master and the Program sound; a fader under each input set to M */
+.mstrip { display: grid; grid-template-columns: 190px auto minmax(140px, 260px) 64px 1fr; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--ih-line); border-radius: 10px; margin-bottom: 8px; background: var(--ih-panel); }
+.mstrip.mst-main { border-color: var(--ih-accent); }
+.mstrip .ameter { margin-top: 0; }
+.mstrip .form-range, .afad .form-range { margin: 0; }
+.afv { font-variant-numeric: tabular-nums; font-size: 12px; text-align: right; }
+.afad { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.afad .form-range { max-width: 260px; }
+.afad .afv { width: 56px; }
+.acard .amb { font-weight: 700; min-width: 32px; }
+@media (max-width: 900px) { .mstrip { grid-template-columns: 1fr auto; } .mstrip .form-range, .mstrip .ameter { grid-column: 1 / -1; } }

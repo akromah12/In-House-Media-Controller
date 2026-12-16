@@ -2659,6 +2659,60 @@
     });
   }
 
+  // ---------- Master (the feed window mixes it: output.js): settings.audio.master = { vol, mute, prog, progMute } (dB)
+  const mDb = v => { v = v == null ? 0 : +v; return v <= -60 ? 'off' : (v > 0 ? '+' : '') + v.toFixed(1).replace(/\.0$/, '') + ' dB'; };
+  const MST = () => Object.assign({ vol: 0, mute: false, prog: 0, progMute: false }, AUD().master || {});
+  const mstSet = fn => audSet(a => { a.master = Object.assign({ vol: 0, mute: false, prog: 0, progMute: false }, a.master || {}); fn(a.master); });
+  let feedLv = null, mstOn = false;
+  const mPk = { master: -100, prog: -100 };
+  function mstDraw() {
+    const M = MST(), A = AUD();
+    [['#mstVol', '#mstVolT', 'vol'], ['#prgVol', '#prgVolT', 'prog']].forEach(([r, t, k]) => { const el = $(r); if (!el) return; if (document.activeElement !== el) el.value = M[k]; $(t).textContent = mDb(M[k]); });
+    const mb = (sel, on) => { const b = $(sel); if (!b) return; b.className = 'btn btn-sm ' + (on ? 'btn-danger' : 'btn-outline-secondary'); b.innerHTML = `<i class="bi bi-volume-${on ? 'mute' : 'up'}-fill"></i> ${on ? 'Muted' : 'Mute'}`; };
+    mb('#mstMute', M.mute); mb('#prgMute', M.progMute);
+    const lv = feedLv || {};
+    [['master', '#mstMeter', lv.db], ['prog', '#prgMeter', lv.prog]].forEach(([k, sel, db]) => {
+      mPk[k] = db == null ? -100 : Math.max(db, mPk[k] - 3);
+      audMeterSet($(sel), db == null ? null : { an: 1, db, peak: mPk[k] }, A);
+    });
+    const n = A.inputs.filter(i => i.bus).length, st = $('#mstSt');
+    if (st) st.textContent = !FEEDOK ? 'Master works on Windows (the Program feed).' : feedLv ? 'Live levels: what the stream and the recording get.' + (n ? '' : ' No input is set to M yet.') : 'The meters run while streaming or recording, or press Check the levels.';
+    const cb = $('#mstCheck'); if (cb) { cb.className = 'btn btn-sm ms-auto ' + (mstOn ? 'btn-primary' : 'btn-outline-primary'); cb.innerHTML = mstOn ? '<i class="bi bi-stop-fill"></i> Stop checking' : '<i class="bi bi-activity"></i> Check the levels'; }
+    // each input set to M: its level after its fader, as Master gets it
+    A.inputs.forEach(i => { const c = document.querySelector(`#audList .acard[data-id="${CSS.escape(i.id)}"] .afl`); if (!c) return; const x = lv.ins && lv.ins[i.id]; c.textContent = !i.bus || !feedLv ? '' : !x ? 'opening…' : x.err ? 'not open on Master: ' + x.err : (x.db <= -100 ? 'silent' : x.db + ' dB'); c.classList.toggle('text-danger', !!(x && x.err)); });
+  }
+  // the levels come from the feed window (another browser inside the app) through the app, once a second
+  let quietFrom = 0, quietWarned = false;
+  setInterval(async () => {
+    if (!FEEDOK) return;
+    const live = (stL && !stL.test) || recs.prog;
+    if (!live && !mstOn) { if (feedLv) { feedLv = null; mstDraw(); } quietFrom = 0; quietWarned = false; return; }
+    try { const j = await (await fetch('/__feed/status', { cache: 'no-store' })).json(); feedLv = j.open && j.age < 4000 && j.feed && j.feed.lv || null; } catch (e) { feedLv = null; }
+    if ($('#t-audio').classList.contains('on')) mstDraw();
+    // the warning: 10 s of silence on Master while live (an extra sound input added by Stream / Record is not in Master)
+    const watch = live && ((stL && !stL.test && !STRM().snd) || (recs.prog && !REC().prog.snd));
+    const db = feedLv && feedLv.db;
+    if (!watch || db == null || db > -50) { quietFrom = 0; quietWarned = false; return; }
+    if (!quietFrom) quietFrom = Date.now();
+    if (!quietWarned && Date.now() - quietFrom >= 10000) {
+      quietWarned = true;
+      Swal.fire({ toast: true, position: 'bottom-end', timer: 8000, showConfirmButton: false, icon: 'warning', title: 'No sound on the stream / recording for 10 s', text: 'Master is silent: check the mixer feed (Audio, M), the Master fader, or start music or a video.' });
+    }
+  }, 1000);
+  // the Master controls
+  const mstFader = (r, k) => { let t = 0; $(r).addEventListener('input', () => { const v = +$(r).value; $(r + 'T').textContent = mDb(v); clearTimeout(t); t = setTimeout(() => mstSet(m => { m[k] = v; }), 80); }); };
+  mstFader('#mstVol', 'vol'); mstFader('#prgVol', 'prog');
+  $('#mstMute').onclick = () => mstSet(m => { m.mute = !m.mute; });
+  $('#prgMute').onclick = () => mstSet(m => { m.progMute = !m.progMute; });
+  // Check the levels: the feed window opens (nothing is sent anywhere) so the meters run before going live
+  $('#mstCheck').onclick = async () => {
+    if (!FEEDOK) return toast('Master works on Windows', 'info');
+    if (mstOn) { mstOn = false; feedIdle(); feedLv = null; return mstDraw(); }
+    mstOn = true; mstDraw();
+    const f = await feedUp(); if (f.err) { mstOn = false; toast(f.err, 'error'); feedIdle(); }
+    mstDraw();
+  };
+
   // the Audio page
   function drawAudio() {
     const A = AUD();
@@ -2667,14 +2721,17 @@
         <div class="ahead"><i class="bi bi-mic"></i><div class="flex-grow-1"><b>${esc(i.name)}</b><small>${esc(i.label || 'the computer\'s sound input')}${i.ch ? ' · channel ' + i.ch : ''}${audS[i.id] && audS[i.id].noCh ? ' (only ' + audS[i.id].noCh + ' now: all mixed)' : ''}</small></div>
           <span class="ast"></span><span class="adb"></span>
           <div class="form-check form-switch m-0" title="Warn when this has no sound"><input class="form-check-input" type="checkbox" data-a="watch" ${i.watch ? 'checked' : ''}><label class="form-check-label small">Watch</label></div>
+          <button class="btn btn-sm amb ${i.bus ? 'btn-success' : 'btn-outline-secondary'}" data-a="bus" title="M (Master): this input goes live, into the stream and the recording, through Master">M</button>
+          <button class="btn btn-sm ${i.mute ? 'btn-danger' : 'btn-outline-secondary'}" data-a="imute" title="Mute this input on Master"${i.bus ? '' : ' hidden'}><i class="bi bi-volume-${i.mute ? 'mute' : 'up'}-fill"></i></button>
           <button class="btn btn-sm ${audS[i.id] && audS[i.id].el && !audS[i.id].el.paused ? 'btn-primary' : 'btn-outline-secondary'}" data-a="listen" title="Listen on this computer (headphones)"><i class="bi bi-headphones"></i></button>
           <button class="btn btn-sm btn-outline-secondary" data-a="edit" title="Settings"><i class="bi bi-gear"></i></button>
           <button class="btn btn-sm btn-outline-danger" data-a="del" title="Remove"><i class="bi bi-trash"></i></button></div>
         ${audMeter()}
+        <div class="afad"${i.bus ? '' : ' hidden'}><span class="small text-secondary">To Master</span><input type="range" class="form-range" min="-60" max="10" step="0.5" data-a="vol" value="${i.vol == null ? 0 : i.vol}"><span class="afv">${mDb(i.vol)}</span>${i.delay ? `<span class="small text-secondary">delay ${+i.delay} ms</span>` : ''}<span class="afl small"></span></div>
       </div>`).join('')
       : '<div class="camnone"><i class="bi bi-mic-mute"></i><b>No audio inputs yet</b><span>Press <b>Add an audio input</b>: the mixer\'s feed into this computer (a USB audio interface or line in), a microphone, or a capture card\'s sound.</span></div>';
     audOuts(); drawAudDevs();
-    audDraw();
+    audDraw(); mstDraw();
   }
   async function audDevices(kind) {
     if (!navigator.mediaDevices) return [];
@@ -2703,6 +2760,8 @@
         <label>Sound input on this computer <select id="aeDev" class="form-select form-select-sm">${devs.length ? devs.map((d, i) => `<option value="${esc(d.deviceId)}" data-l="${esc(d.label)}" ${pick && d.deviceId === pick.deviceId ? 'selected' : ''}>${esc(audDevName(d, i))}${d.deviceId === 'default' ? '' : ' · ' + esc(audKind(d.label)[0])}</option>`).join('') : '<option value="">No sound input found</option>'}${inp && !pick && inp.label ? `<option value="${esc(inp.dev)}" data-l="${esc(inp.label)}" selected>${esc(inp.label)} (not plugged in now)</option>` : ''}</select></label>
         <label>Channel <select id="aeCh" class="form-select form-select-sm">${audChOpts(2, inp && inp.ch)}</select><span class="hint d-block mt-1 mb-0" id="aeChN">Multi-channel interface: pick the channel the mixer feed comes in on.</span></label>
         <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="aeWatch" ${!inp || inp.watch ? 'checked' : ''}><label class="form-check-label" for="aeWatch">Watch it: warn when there is no sound</label></div>
+        <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="aeBus" ${!inp || inp.bus ? 'checked' : ''}><label class="form-check-label" for="aeBus">M (Master): it goes live, into the stream and the recording</label></div>
+        <label>Delay (ms) <input id="aeDelay" type="number" min="0" max="1000" step="10" class="form-control form-control-sm" value="${inp && inp.delay ? +inp.delay : 0}"><span class="hint d-block mt-1 mb-0">Only if the sound is ahead of the picture (lips move after the words): try 40 to 120.</span></label>
         ${audDevErr ? `<div class="alert alert-warning py-2 small">${esc(audDevErr)}</div>` : ''}
         <p class="hint">The mixer's feed usually comes in through a USB audio interface, the line in, or a capture card (HDMI / SDI) that carries the sound. Not sure which? Use <b>Test</b> in the device list.</p></div>`,
       didOpen: () => {
@@ -2710,11 +2769,11 @@
         $('#aeDev').onchange = () => { $('#aeCh').value = ''; probe(); };
         probe();
       },
-      preConfirm: () => { const o = $('#aeDev').selectedOptions[0]; return { name: $('#aeName').value.trim() || 'Audio', dev: o ? o.value : '', label: o ? o.dataset.l || '' : '', ch: +$('#aeCh').value || 0, watch: $('#aeWatch').checked }; },
+      preConfirm: () => { const o = $('#aeDev').selectedOptions[0]; return { name: $('#aeName').value.trim() || 'Audio', dev: o ? o.value : '', label: o ? o.dataset.l || '' : '', ch: +$('#aeCh').value || 0, watch: $('#aeWatch').checked, bus: $('#aeBus').checked, delay: Math.max(0, Math.min(1000, +$('#aeDelay').value || 0)) }; },
     });
     if (!r.isConfirmed) return;
     const id = inp ? inp.id : 'a' + Date.now().toString(36);
-    await audSet(a => { const i = a.inputs.findIndex(x => x.id === id), v = Object.assign({ id }, r.value); if (i >= 0) a.inputs[i] = v; else a.inputs.push(v); });
+    await audSet(a => { const i = a.inputs.findIndex(x => x.id === id), v = Object.assign({ id }, i >= 0 ? { vol: a.inputs[i].vol, mute: a.inputs[i].mute } : {}, r.value); if (i >= 0) a.inputs[i] = v; else a.inputs.push(v); });
     drawAudio();
   }
   const A_NAMES = ['Mixer (hall sound)', 'Livestream mix', 'Pulpit mic'];
@@ -2731,7 +2790,12 @@
   }
   // a change from anywhere (the dialog, another window): the cards follow
   let audKey = '';
-  APP.onState(s => { const k = JSON.stringify(((s.settings.audio || {}).inputs) || []); if (k !== audKey) { audKey = k; if ($('#t-audio').classList.contains('on')) setTimeout(drawAudio, 300); } });
+  APP.onState(s => {
+    const L = ((s.settings.audio || {}).inputs) || [], k = JSON.stringify(L.map(i => Object.assign({}, i, { vol: 0 })));
+    if (k !== audKey) { audKey = k; if ($('#t-audio').classList.contains('on')) setTimeout(drawAudio, 300); }
+    L.forEach(i => { const c = document.querySelector(`#audList .acard[data-id="${CSS.escape(i.id)}"]`), r = c && c.querySelector('[data-a=vol]'); if (r && document.activeElement !== r) { r.value = i.vol == null ? 0 : i.vol; c.querySelector('.afv').textContent = mDb(i.vol); } });
+    if ($("#t-audio").classList.contains("on")) setTimeout(mstDraw, 0);
+  });
   $('#audAdd').onclick = () => audEdit(null);
   $('#audQuiet').onchange = () => audSet(a => { a.quietDb = +$('#audQuiet').value; });
   $('#audSec').onchange = () => audSet(a => { a.quietSec = Math.max(2, Math.min(600, +$('#audSec').value || 10)); });
@@ -2814,8 +2878,17 @@
     const id = b.closest('.acard').dataset.id, inp = AUD().inputs.find(x => x.id === id);
     if (b.dataset.a === 'edit') return audEdit(inp);
     if (b.dataset.a === 'listen') return audListen(inp);
+    if (b.dataset.a === 'bus') { await audSet(a => { const x = a.inputs.find(y => y.id === id); if (x) x.bus = !x.bus; }); toast(inp.name + (inp.bus ? ' is off Master' : ' goes live through Master'), 'info'); return; }
+    if (b.dataset.a === 'imute') return audSet(a => { const x = a.inputs.find(y => y.id === id); if (x) x.mute = !x.mute; });
     if (b.dataset.a === 'del' && await ask('Remove ' + inp.name + '?', 'Its meter and warning go away.', 'Remove')) { await audSet(a => { a.inputs = a.inputs.filter(x => x.id !== id); }); drawAudio(); }
   };
+  // a fader: saved while it moves (at most every 80 ms) and when let go
+  let volT = 0;
+  $('#audList').addEventListener('input', e => {
+    const r = e.target.closest('[data-a="vol"]'); if (!r) return;
+    const id = r.closest('.acard').dataset.id, v = +r.value; r.parentNode.querySelector('.afv').textContent = mDb(v);
+    clearTimeout(volT); volT = setTimeout(() => audSet(a => { const x = a.inputs.find(y => y.id === id); if (x) x.vol = v; }), 80);
+  });
   $('#audList').onchange = e => { const c = e.target.closest('[data-a="watch"]'); if (!c) return; const id = c.closest('.acard').dataset.id; audSet(a => { const x = a.inputs.find(y => y.id === id); if (x) x.watch = c.checked; }); };
   $('#audChip').onclick = () => { tab('audio'); drawAudio(); };
   $('#tabs button[data-tab="audio"]').addEventListener('click', drawAudio);
@@ -2974,11 +3047,12 @@
     }
     return { err: 'The Program feed did not start in 12 seconds.' };
   }
-  function feedIdle() { if (FEEDOK && !feedBusy()) APP.post('/__feed/close'); }
+  function feedIdle() { if (FEEDOK && !feedBusy() && !mstOn) APP.post('/__feed/close'); }
   // the sound input, by the name the computer gives it (ffmpeg finds it by that name); ch: one channel of it
   function sndDev(snd) {
     if (!snd) return { dev: '', ch: 0 };
     if (snd.startsWith('dev:')) { const d = audDevList.find(x => x.deviceId === snd.slice(4)); return { dev: d ? d.label : '', ch: 0, miss: !d || !d.label }; }
+    if (snd.startsWith('in:') && FEEDOK && (AUD().inputs.find(x => x.id === snd.slice(3)) || {}).bus) return { dev: '', ch: 0 };   // already in Master
     if (snd.startsWith('in:')) { const i = AUD().inputs.find(x => x.id === snd.slice(3)), d = i && audDevList.find(x => x.deviceId === i.dev); return { dev: d ? d.label : '', ch: i && i.ch ? +i.ch : 0, miss: !d || !d.label }; }
     return { dev: '', ch: 0 };
   }
@@ -3137,7 +3211,7 @@
   const recPicOpts = () => '<option value="">No picture (sound only)</option>' + picCams().map(c => `<option value="cam:${esc(c.id)}">Camera: ${esc(c.name)}</option>`).join('') + '<option value="screen">A screen or window</option>';
   function recSndOpts(prog) {
     const used = new Set(AUD().inputs.map(i => i.dev));
-    return '<option value="">' + (prog && FEEDOK ? 'Program sound only (no extra input)' : 'No sound') + '</option>' + AUD().inputs.map(i => `<option value="in:${esc(i.id)}">${esc(i.name)} (Audio)</option>`).join('') + audDevList.filter(d => !used.has(d.deviceId)).map((d, i) => `<option value="dev:${esc(d.deviceId)}">${esc(audDevName(d, i))}</option>`).join('');
+    return '<option value="">' + (prog && FEEDOK ? 'Master (Audio page: videos, music and every input set to M)' : 'No sound') + '</option>' + AUD().inputs.map(i => `<option value="in:${esc(i.id)}">${esc(i.name)} (Audio)</option>`).join('') + audDevList.filter(d => !used.has(d.deviceId)).map((d, i) => `<option value="dev:${esc(d.deviceId)}">${esc(audDevName(d, i))}</option>`).join('');
   }
   const recQOpts = '<option value="2160">4K</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option>';
   const pick = (sel, v) => { sel.value = [...sel.options].some(o => o.value === v) ? v : ''; };
@@ -3434,22 +3508,6 @@
   }
   setInterval(() => { if (stL) stDraw(); }, 1000);
   let stKey = '';
-  // Silence warning: while streaming or recording the Program with no extra sound input (only the videos and music),
-  // the Program feed says how loud it is every second; 10 s under -50 dB gives a warning once (again after sound came
-  // back). With a microphone / mixer picked, quiet videos and music are normal (someone is speaking), so no warning.
-  if (window.BroadcastChannel) {
-    let quietFrom = 0, warned = false;
-    new BroadcastChannel('feed-level').onmessage = e => {
-      const d = e.data || {}, on = (stL && !stL.test && !STRM().snd) || (recs.prog && !REC().prog.snd);
-      if (!on || d.db == null) { quietFrom = 0; warned = false; return; }
-      if (d.db > -50) { quietFrom = 0; warned = false; return; }
-      if (!quietFrom) quietFrom = Date.now();
-      if (!warned && Date.now() - quietFrom >= 10000) {
-        warned = true;
-        Swal.fire({ toast: true, position: 'bottom-end', timer: 8000, showConfirmButton: false, icon: 'warning', title: 'No sound on the stream / recording for 10 s', text: 'Nothing is playing: start music or a video, or pick a microphone (Stream / Record › sound).' });
-      }
-    };
-  }
   function stOpts(force) {
     const S = STRM(), k = JSON.stringify([S, progQ(), stKeys, stEditKey, AUD().inputs, audDevList.map(d => d.deviceId + d.label)]);
     if (!force && k === stKey) return; stKey = k;

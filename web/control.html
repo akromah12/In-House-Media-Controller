@@ -518,6 +518,12 @@
           <button class="btn btn-outline-secondary" id="muteVideo"><i class="bi bi-volume-up"></i> Videos</button>
         </div>
       </section>
+      <section class="setsec" id="audMaster">
+        <header><i class="bi bi-sliders2-vertical"></i><div><h6>Master: what goes live</h6><p>Everything the stream and the recording send passes through Master, like the master fader in vMix or OBS: the Program's own sound (videos and music) and every input below set to <b>M</b>, such as the mixer's feed with the mics, piano, band, guitar and bass.</p></div><button class="btn btn-sm btn-outline-primary ms-auto" id="mstCheck"><i class="bi bi-activity"></i> Check the levels</button></header>
+        <div class="mstrip mst-main"><b><i class="bi bi-broadcast"></i> Master</b><button class="btn btn-sm btn-outline-secondary" id="mstMute"><i class="bi bi-volume-up-fill"></i> Mute</button><input type="range" class="form-range" id="mstVol" min="-60" max="10" step="0.5" value="0"><span class="afv" id="mstVolT">0 dB</span><div class="ameter" id="mstMeter"><i class="lv"></i><b class="pk"></b><span class="qz"></span></div></div>
+        <div class="mstrip"><b><i class="bi bi-film"></i> Videos and music</b><button class="btn btn-sm btn-outline-secondary" id="prgMute"><i class="bi bi-volume-up-fill"></i> Mute</button><input type="range" class="form-range" id="prgVol" min="-60" max="10" step="0.5" value="0"><span class="afv" id="prgVolT">0 dB</span><div class="ameter" id="prgMeter"><i class="lv"></i><b class="pk"></b><span class="qz"></span></div></div>
+        <p class="hint mt-2 mb-0"><span id="mstSt"></span> Aim for the Master meter in the green and yellow while the band plays, never red. The hall speakers are not changed by Master: it is only what goes live. Mixer: send its livestream / aux mix into this computer (USB audio interface or line in), add it below and press <b>M</b>.</p>
+      </section>
       <section class="setsec">
         <header><i class="bi bi-soundwave"></i><div><h6>Sound coming in</h6><p>A meter for each input, and a warning on every page when one that is watched has no sound.</p></div><button class="btn btn-sm btn-outline-primary ms-auto" id="audAdd"><i class="bi bi-plus-lg"></i> Add an audio input</button></header>
         <div class="d-flex flex-wrap gap-2 mb-3">

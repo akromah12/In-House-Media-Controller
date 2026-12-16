@@ -61,13 +61,30 @@
   // settings.levels[src]); here it is turned up or down to LV_TARGET (at most 12 dB either way) and through a limiter,
   // so nothing distorts. Its own volume slider still works on top.
   const LV_TARGET = -18;
-  let lvCtx = null, lvOut = null, lvMeter = null;
-  // how loud the videos and music of this page are now (dB, -100 = silent; null = no sound has played here yet)
-  A.levelNow = () => {
-    if (!lvMeter || !lvCtx || lvCtx.state !== 'running') return null;
-    const b = new Float32Array(lvMeter.fftSize); lvMeter.getFloatTimeDomainData(b);
+  // the sound of this page: videos and music -> prog -> master -> limiter -> out. On the Program feed (Stream / Record)
+  // the Audio page's inputs go into master too, and master has its own fader (Audio › Master); elsewhere master stays at 1.
+  let lvCtx = null, lvOut = null, lvMeter = null, lvProg = null, lvMaster = null, lvProgMeter = null;
+  const dbOf = an => {
+    if (!an || !lvCtx || lvCtx.state !== 'running') return null;
+    const b = new Float32Array(an.fftSize); an.getFloatTimeDomainData(b);
     let e = 0; for (let i = 0; i < b.length; i++) e += b[i] * b[i];
     const r = Math.sqrt(e / b.length); return r > 0 ? Math.max(-100, 20 * Math.log10(r)) : -100;
+  };
+  // how loud this page's sound is now, after master (dB, -100 = silent; null = its sound has not started)
+  A.levelNow = () => dbOf(lvMeter);
+  A.levelProg = () => dbOf(lvProgMeter);
+  A.audioBus = () => {
+    if (!lvCtx) {
+      lvCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const l = lvCtx.createDynamicsCompressor();
+      l.threshold.value = -2; l.knee.value = 0; l.ratio.value = 20; l.attack.value = 0.002; l.release.value = 0.2;
+      lvProg = lvCtx.createGain(); lvMaster = lvCtx.createGain();
+      lvProg.connect(lvMaster); lvMaster.connect(l); l.connect(lvCtx.destination); lvOut = l;
+      lvMeter = lvCtx.createAnalyser(); lvMeter.fftSize = 2048; l.connect(lvMeter);
+      lvProgMeter = lvCtx.createAnalyser(); lvProgMeter.fftSize = 2048; lvProg.connect(lvProgMeter);
+    }
+    if (lvCtx.state === 'suspended') lvCtx.resume().catch(() => {});
+    return { ctx: lvCtx, prog: lvProg, master: lvMaster };
   };
   const lvEls = new Set();
   A.levelGain = src => {
@@ -78,16 +95,10 @@
   };
   function lvTry(el) {
     try {
-      if (!lvCtx) {
-        lvCtx = new (window.AudioContext || window.webkitAudioContext)();
-        const l = lvCtx.createDynamicsCompressor();
-        l.threshold.value = -2; l.knee.value = 0; l.ratio.value = 20; l.attack.value = 0.002; l.release.value = 0.2;
-        l.connect(lvCtx.destination); lvOut = l;
-        lvMeter = lvCtx.createAnalyser(); lvMeter.fftSize = 2048; l.connect(lvMeter);
-      }
+      A.audioBus();
       // the sound goes through here only once it can play (never cut off while waiting)
       if (lvCtx.state !== 'running') { lvCtx.resume().then(() => lvEls.forEach(lvTry)).catch(() => {}); if (!el.__lg) return; }
-      if (!el.__lg) { const n = lvCtx.createMediaElementSource(el); el.__lg = lvCtx.createGain(); n.connect(el.__lg); el.__lg.connect(lvOut); }
+      if (!el.__lg) { const n = lvCtx.createMediaElementSource(el); el.__lg = lvCtx.createGain(); n.connect(el.__lg); el.__lg.connect(lvProg); }
       el.__lg.gain.value = A.levelGain(el.dataset.lsrc || '');
     } catch (e) {}
   }

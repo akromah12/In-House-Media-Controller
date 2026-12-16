@@ -1,6 +1,6 @@
 [package]
 name = "inhouse-media"
-version = "0.5.7"
+version = "0.5.8"
 description = "In House Media Controller: lyrics, Bible, media and graphics on the hall screen (Windows and Mac)"
 edition = "2021"
 

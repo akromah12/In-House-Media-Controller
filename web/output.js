@@ -150,6 +150,7 @@
     if (own) {
       const v = document.createElement('video');
       v.src = APP.media(own); v.playsInline = true; v.muted = SMALL || VIEW !== 'program' || hallMute(APP.state);
+      if (!SMALL && VIEW === 'program') APP.level(v, own ? APP.media(own) : '');
       const end = () => { go(); v.remove(); };
       v.onloadedmetadata = () => setTimeout(go, (v.duration || 1) * 500);
       v.onended = end; v.onerror = end; setTimeout(end, 15000);
@@ -293,9 +294,72 @@
   // here too but not out loud). Each stream / recording the app runs gets the pieces (stream.rs feed_jobs; ffmpeg
   // adds the sound input). Recording itself needs no window capture, so it works on every computer.
   if (FEED) {
-    // how loud the feed is, every second, to the Control window (it warns when a stream / recording goes silent)
-    const lvBc = window.BroadcastChannel ? new BroadcastChannel('feed-level') : null;
-    if (lvBc) setInterval(() => { try { lvBc.postMessage({ db: APP.levelNow(), t: Date.now() }); } catch (e) {} }, 1000);
+    // ---------- Master (Audio page): everything that goes live passes through here, like the master fader of vMix / OBS.
+    // The videos and music (the Program's own sound, with its own fader) and every Audio input set "to Master" (the
+    // mixer's feed, mics, instruments...), each with its fader, mute and delay, into master (fader, mute), then a limiter.
+    // This window records itself, so the stream and the recording get exactly the master.
+    // settings.audio = { inputs: [{ id, dev, label, ch, bus, vol (dB), mute, delay (ms) }], master: { vol, mute, prog, progMute } }
+    const gainOf = db => db <= -60 ? 0 : Math.pow(10, (db || 0) / 20);
+    const ins = {};      // id -> { key, stream, src, split, delay, gain, an, err }
+    const setG = (node, v) => { try { node.gain.setTargetAtTime(v, node.context.currentTime, 0.03); } catch (e) { node.gain.value = v; } };
+    async function inOpen(inp) {
+      const key = [inp.dev, inp.label, inp.ch || 0].join('|');
+      if (ins[inp.id] && ins[inp.id].key === key && !ins[inp.id].err) return ins[inp.id];
+      inClose(inp.id);
+      const o = ins[inp.id] = { key };
+      try {
+        const { ctx, master } = APP.audioBus();
+        // this window has its own device ids: the input is found by its name
+        let devs = await navigator.mediaDevices.enumerateDevices();
+        const find = () => devs.find(x => x.kind === 'audioinput' && inp.label && x.label === inp.label);
+        const a = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+        let d = find();
+        if (!d && devs.some(x => x.kind === 'audioinput' && !x.label)) {      // the names show once sound input is allowed
+          const t = await Promise.race([navigator.mediaDevices.getUserMedia({ audio: a }), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 8000))]);
+          t.getTracks().forEach(x => x.stop()); devs = await navigator.mediaDevices.enumerateDevices(); d = find();
+        }
+        if (!d) throw new Error(inp.label ? 'not found' : 'no device');
+        a.deviceId = { exact: d.deviceId };
+        if (inp.ch) a.channelCount = { ideal: Math.max(2, inp.ch, 32) };
+        const st = await Promise.race([navigator.mediaDevices.getUserMedia({ audio: a, video: false }), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 8000))]);
+        if (ins[inp.id] !== o) { st.getTracks().forEach(t => t.stop()); return; }
+        o.stream = st; o.src = ctx.createMediaStreamSource(st);
+        o.delay = ctx.createDelay(1); o.gain = ctx.createGain(); o.gain.gain.value = 0;
+        o.an = ctx.createAnalyser(); o.an.fftSize = 2048;
+        const n = (st.getAudioTracks()[0].getSettings() || {}).channelCount || o.src.channelCount || 2;
+        if (inp.ch && inp.ch <= n) {
+          // one channel of a multi-channel interface: to both sides
+          o.split = ctx.createChannelSplitter(n); o.mono = ctx.createGain(); o.mono.channelCount = 1; o.mono.channelCountMode = 'explicit';
+          o.src.connect(o.split); o.split.connect(o.mono, inp.ch - 1); o.mono.connect(o.delay);
+        } else o.src.connect(o.delay);
+        o.delay.connect(o.gain); o.gain.connect(master); o.gain.connect(o.an);
+        st.getAudioTracks().forEach(t => t.onended = () => { o.err = 'ended'; });
+      } catch (e) { o.err = (e && (e.name === 'Error' ? e.message : e.name)) || 'error'; }
+      return o;
+    }
+    function inClose(id) {
+      const o = ins[id]; if (!o) return;
+      try { if (o.gain) o.gain.disconnect(); if (o.src) o.src.disconnect(); if (o.stream) o.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+      delete ins[id];
+    }
+    function masterSync(s) {
+      const A = (s.settings && s.settings.audio) || {}, M = A.master || {}, bus = APP.audioBus();
+      setG(bus.master, M.mute ? 0 : gainOf(M.vol == null ? 0 : M.vol));
+      setG(bus.prog, M.progMute ? 0 : gainOf(M.prog == null ? 0 : M.prog));
+      const on = (A.inputs || []).filter(i => i.bus);
+      on.forEach(async i => {
+        const o = await inOpen(i); if (!o || !o.gain) return;
+        setG(o.gain, i.mute ? 0 : gainOf(i.vol == null ? 0 : i.vol));
+        try { o.delay.delayTime.value = Math.max(0, Math.min(1000, +i.delay || 0)) / 1000; } catch (e) {}
+      });
+      Object.keys(ins).forEach(id => { if (!on.find(i => i.id === id)) inClose(id); });
+    }
+    APP.onState(masterSync); masterSync(APP.state);
+    // an input that was unplugged or would not open: try again every 10 s
+    setInterval(() => { Object.keys(ins).forEach(id => { if (ins[id].err) inClose(id); }); masterSync(APP.state); }, 10000);
+    const anDb = an => { if (!an) return null; const b = new Float32Array(an.fftSize); an.getFloatTimeDomainData(b); let e = 0; for (const v of b) e += v * v; const r = Math.sqrt(e / b.length); return r > 0 ? Math.max(-100, Math.round(20 * Math.log10(r))) : -100; };
+    // the levels, for the Audio page's meters and the "no sound" warning (the Control window is another browser: by the app)
+    window.__levels = () => ({ db: APP.levelNow(), prog: APP.levelProg(), ins: Object.fromEntries(Object.entries(ins).map(([id, o]) => [id, o.err ? { err: o.err } : { db: anDb(o.an) }])) });
     // the music, as the Control window plays it (state.music), into the feed only
     const au = new Audio(); au.preload = 'auto';
     let mFade = 0;
@@ -328,7 +392,8 @@
     let cap = null, err = '';
     function report() {
       const v = cap && cap.getVideoTracks()[0], s = v ? v.getSettings() : {};
-      APP.post('/__feed/status', cap ? { ok: true, w: s.width || 0, h: s.height || 0, audio: cap.getAudioTracks().length, vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio } : { ok: false, err });
+      const lv = window.__levels ? window.__levels() : {};
+      APP.post('/__feed/status', cap ? { ok: true, w: s.width || 0, h: s.height || 0, audio: cap.getAudioTracks().length, vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio, lv } : { ok: false, err, lv });
     }
     async function capture() {
       try {
@@ -344,7 +409,7 @@
       } catch (e) { cap = null; err = (e && ((e.name ? e.name + ': ' : '') + e.message)) || 'could not record the Program'; setTimeout(capture, 4000); }
       report();
     }
-    setInterval(report, 2000);
+    setInterval(report, 1000);
 
     // the jobs: a recorder each, its pieces in order to ffmpeg
     const mime = ['video/webm;codecs=h264,opus', 'video/webm;codecs=avc1,opus', 'video/x-matroska;codecs=avc1,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';

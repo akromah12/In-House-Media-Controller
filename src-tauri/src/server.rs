@@ -113,8 +113,9 @@ fn read_req(r: &mut BufReader<TcpStream>) -> Option<Req> {
 /// the app must be made with the same arguments (they share one WebView2), and these keep Tauri's own defaults.
 pub const WV_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required --auto-select-desktop-capture-source=Output";
 // the Program feed: its own WebView2 (its own folder, so its own switches): no fake media UI (with it, recording
-// itself would record the whole screen), itself shared without asking, never slowed down off screen
-pub const FEED_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --auto-accept-this-tab-capture --autoplay-policy=no-user-gesture-required --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --disable-background-timer-throttling";
+// itself would record the whole screen), itself shared without asking, never slowed down off screen; the
+// Audio inputs (Audio › Master) open without a question (unlike the fake media UI, this does not touch screen capture)
+pub const FEED_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --auto-accept-this-tab-capture --auto-accept-camera-and-microphone-capture --autoplay-policy=no-user-gesture-required --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --disable-background-timer-throttling";
 
 /// the Program feed (Windows): output.html as the main hall screen sees it, in a window off screen at the Program size
 /// (Settings › Program output). It records itself and sends the pieces to ffmpeg (stream.rs feed_jobs). Opened again at
@@ -255,7 +256,7 @@ fn route(req: &Req, r: &mut BufReader<TcpStream>, o: &mut Out, ctx: &Ctx) -> std
         // the Program feed (Windows): a window of its own, off screen at the Program size, that records itself
         "/__feed/open" if post => { let v = feed_open(ctx, req.q("w").parse().unwrap_or(1920), req.q("h").parse().unwrap_or(1080)); o.json(&v) }
         "/__feed/close" if post => { if let Some(w) = ctx.app.get_webview_window("feed") { let _ = w.close(); } *FEED.lock().unwrap() = (0, json!(null)); o.json(&json!({ "ok": true })) }
-        "/__feed/status" if post => { let b = body_json(r, req, 4096).unwrap_or(json!(null)); *FEED.lock().unwrap() = (now_ms(), b); o.json(&json!({ "ok": true })) }
+        "/__feed/status" if post => { let b = body_json(r, req, 32768).unwrap_or(json!(null)); *FEED.lock().unwrap() = (now_ms(), b); o.json(&json!({ "ok": true })) }
         "/__feed/status" => { let (t, v) = FEED.lock().unwrap().clone(); let open = ctx.app.get_webview_window("feed").is_some(); o.json(&json!({ "open": open, "age": if t == 0 { u64::MAX } else { now_ms().saturating_sub(t) }, "feed": v })) }
         "/__feed/jobs" => { let v = crate::stream::feed_jobs(); o.json(&v) }
         "/__feed/pause" if post => { let v = crate::stream::pause(req.q("sid").parse().unwrap_or(0), req.q("on") == "1"); o.json(&v) }
