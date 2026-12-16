@@ -112,10 +112,11 @@ fn read_req(r: &mut BufReader<TcpStream>) -> Option<Req> {
 /// called "... - Output" (the hall screen) without asking which window, where WebView2 allows it. Every window of
 /// the app must be made with the same arguments (they share one WebView2), and these keep Tauri's own defaults.
 pub const WV_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required --auto-select-desktop-capture-source=Output";
-// the Program feed: its own WebView2 (its own folder, so its own switches): no fake media UI (with it, recording
-// itself would record the whole screen), itself shared without asking, never slowed down off screen; the
-// Audio inputs (Audio › Master) open without a question (unlike the fake media UI, this does not touch screen capture)
-pub const FEED_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --auto-accept-this-tab-capture --auto-accept-camera-and-microphone-capture --autoplay-policy=no-user-gesture-required --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --disable-background-timer-throttling";
+// the Program feed: its own WebView2 (its own folder, so its own switches): itself shared without asking (its own tab,
+// picked by its title "Output": the fake media UI alone could pick the whole screen; output.js refuses anything but
+// its tab), never slowed down off screen; the Audio inputs (Audio › Master) open without a question and are listed by
+// name (the fake media UI; --auto-accept-camera-and-microphone-capture opens only the default input, with no names)
+pub const FEED_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --auto-accept-this-tab-capture --use-fake-ui-for-media-stream --auto-select-tab-capture-source-by-title=Output --autoplay-policy=no-user-gesture-required --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --disable-background-timer-throttling";
 
 /// the Program feed (Windows): output.html as the main hall screen sees it, in a window off screen at the Program size
 /// (Settings › Program output). It records itself and sends the pieces to ffmpeg (stream.rs feed_jobs). Opened again at

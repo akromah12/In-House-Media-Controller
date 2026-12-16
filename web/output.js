@@ -311,15 +311,18 @@
         const { ctx, master } = APP.audioBus();
         // this window has its own device ids: the input is found by its name
         let devs = await navigator.mediaDevices.enumerateDevices();
-        const find = () => devs.find(x => x.kind === 'audioinput' && inp.label && x.label === inp.label);
+        // by its name; "Default - X" and "X" are the same input
+        const bare = l => String(l || '').replace(/^(Default|Communications) - /i, '');
+        const find = () => devs.find(x => x.kind === 'audioinput' && inp.label && x.label === inp.label) || devs.find(x => x.kind === 'audioinput' && inp.label && x.deviceId !== 'default' && x.deviceId !== 'communications' && bare(x.label) === bare(inp.label));
+        const isDefault = inp.dev === 'default' || /^Default - /i.test(inp.label || '');
         const a = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
         let d = find();
         if (!d && devs.some(x => x.kind === 'audioinput' && !x.label)) {      // the names show once sound input is allowed
           const t = await Promise.race([navigator.mediaDevices.getUserMedia({ audio: a }), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 8000))]);
           t.getTracks().forEach(x => x.stop()); devs = await navigator.mediaDevices.enumerateDevices(); d = find();
         }
-        if (!d) throw new Error(inp.label ? 'not found' : 'no device');
-        a.deviceId = { exact: d.deviceId };
+        if (!d && !isDefault) throw new Error(inp.label ? 'not found (plugged in?)' : 'no device');
+        if (d) a.deviceId = { exact: d.deviceId };        // else: the computer's default input
         if (inp.ch) a.channelCount = { ideal: Math.max(2, inp.ch, 32) };
         const st = await Promise.race([navigator.mediaDevices.getUserMedia({ audio: a, video: false }), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 8000))]);
         if (ins[inp.id] !== o) { st.getTracks().forEach(t => t.stop()); return; }
