@@ -115,15 +115,29 @@
   A.post = (url, body) => fetch(url, { method: 'POST', headers: { 'X-App': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then(r => r.json()).catch(() => ({}));
   A.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-  async function pull() { try { apply(await (await fetch('/__state', { cache: 'no-store' })).json()); } catch (e) {} }
+  // Every page of the app (the control window, its Preview and Hall screen monitors, the hall screens, the stream /
+  // recording feed, Multiview) shares ONE update stream: the browser allows only 6 connections to the app's server at
+  // once, and a stream per page used them all up, so a click (Take, Preview...) waited in a queue to be sent. One page
+  // holds the stream (a lock decides which; when it closes, the next page takes over) and passes each change to the
+  // others on a channel.
+  let bc = null, lead = false;
+  const share = t => { if (lead && bc) try { bc.postMessage(t); } catch (e) {} };
+  async function pull() { try { const t = await (await fetch('/__state', { cache: 'no-store' })).text(); apply(JSON.parse(t)); share(t); } catch (e) {} }
   let polling = false;
   function poll() { if (polling) return; polling = true; setInterval(pull, 500); }
-  function listen() {
+  function own() {
     if (!window.EventSource) return poll();
     const es = new EventSource('/__events');
     let got = false;
-    es.onmessage = e => { got = true; try { apply(JSON.parse(e.data)); } catch (x) {} };
+    es.onmessage = e => { got = true; try { apply(JSON.parse(e.data)); } catch (x) {} share(e.data); };
     es.onerror = () => { if (!got) { es.close(); poll(); } };   // after it worked once, EventSource reconnects by itself
+  }
+  function listen() {
+    if (!(window.BroadcastChannel && navigator.locks && navigator.locks.request)) return own();
+    bc = new BroadcastChannel('app-state');
+    bc.onmessage = e => { if (!lead) try { apply(JSON.parse(e.data)); } catch (x) {} };
+    // held until this page closes
+    navigator.locks.request('app-events', () => new Promise(() => { lead = true; pull(); own(); })).catch(() => { lead = true; own(); });
   }
   A.ready = Promise.all([
     fetch('/brand.json').then(r => r.json()).then(b => { A.brand = b; }).catch(() => {}),
