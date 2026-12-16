@@ -136,8 +136,8 @@
   // Take: everything waiting in Preview goes out: the words / verse / slide, a new background, overlays
   // the transition (beside Take): settings.trans = { k: cut | fade | dip | slide | zoom | wipe | stinger, ms }
   const trK = s => ((s.settings.trans || {}).k) || 'fade';
-  const take = cut => APP.change(s => {
-    s.program.main = liveMain(s.preview.main); s.program.words = true;
+  const take = (cut, keepMain) => APP.change(s => {
+    if (!keepMain) { s.program.main = liveMain(s.preview.main); s.program.words = true; }
     if (s.preview.bg) { s.program.bg = s.preview.bg; s.preview.bg = null; vstart(s, s.program.bg); if (s.settings.stinger) s.fx = { kind: 'stinger', id: Date.now() }; }
     if (s.preview.music) { mstart(s, s.preview.music); s.preview.music = null; }
     s.preview.ov.forEach((o, i) => { if (o) { s.program.ov[i] = o; s.program.ovLast[i] = o; s.preview.ov[i] = null; } });
@@ -1316,7 +1316,7 @@
     const c = it.cue;
     const moved = [];
     if (c.song && APP.state.settings.lyrics !== 'ld' && (!APP.state.live || APP.state.live.song !== c.song)) await openSong(c.song);
-    await APP.change(s => { s.preview.to = it.to && it.to.length ? clone(it.to) : null; if (c.main) s.preview.main = clone(c.main); if (c.bg) s.preview.bg = clone(c.bg); if (c.music) s.preview.music = clone(c.music); (c.ov || []).forEach((o, j) => { if (!o) return; const w = c.lt && !c.at ? ovCh('lt') - 1 : j, k = ovSlot(s, w, o); if (k !== w) moved.push([w, k]); s.preview.ov[k] = clone(o); }); });
+    await APP.change(s => { s.preview.to = it.to && it.to.length ? clone(it.to) : null; if (c.main || c.bg) s.preview.main = c.main ? clone(c.main) : null; if (c.bg) s.preview.bg = clone(c.bg); if (c.music) s.preview.music = clone(c.music); (c.ov || []).forEach((o, j) => { if (!o) return; const w = c.lt && !c.at ? ovCh('lt') - 1 : j, k = ovSlot(s, w, o); if (k !== w) moved.push([w, k]); s.preview.ov[k] = clone(o); }); });
     moved.forEach(([w, k]) => toast('Overlay ' + (w + 1) + ' is in use: this goes on overlay ' + (k + 1), 'info'));
     drawRundown(APP.state);
   }
@@ -1325,7 +1325,9 @@
   const rdInPv = (s, it) => { const c = it && it.cue || {}; return same(c.main, s.preview.main) || same(c.bg, s.preview.bg) || same(c.music, s.preview.music) || (c.ov || []).some(o => o && s.preview.ov.some(p => same(o, p))); };
   const rdOutPv = it => { const c = it.cue || {}; rdAt = -1; store.set('rdAt', -1); return APP.change(s => { if (same(c.main, s.preview.main)) s.preview.main = null; if (same(c.bg, s.preview.bg)) s.preview.bg = null; if (same(c.music, s.preview.music)) s.preview.music = null; s.preview.ov = s.preview.ov.map(p => (c.ov || []).some(o => same(o, p)) ? null : p); s.preview.to = null; }).then(() => drawRundown(APP.state)); };
   const rdNext = () => { const R = APP.state.rundown; let i = rdAt; do { i++; } while (i < R.length && R[i].head); if (i < R.length) rdCue(i); else toast('That was the last cue', 'info'); };
-  const rdGo = async () => { await take(); if (rdAt >= 0) { rdLive = rdAt; store.set('rdLive', rdLive); } drawRundown(APP.state); };
+  // a cue with only a lower third, ticker or music goes on top of what is on the hall screen; any other cue takes it over
+  const rdOnTop = i => { const it = APP.state.rundown[i], c = it && it.cue; return !!c && !c.main && !c.bg; };
+  const rdGo = async () => { await take(false, rdAt >= 0 && rdOnTop(rdAt)); if (rdAt >= 0) { rdLive = rdAt; store.set('rdLive', rdLive); } drawRundown(APP.state); };
   $('#rdNext').onclick = rdNext;
   $('#rdGo').onclick = rdGo;
   $('#rdAdd').onclick = async () => {
