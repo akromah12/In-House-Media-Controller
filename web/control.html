@@ -384,7 +384,7 @@
       <div class="pob" data-sec="bg"></div>
       <div class="toolbar">
         <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="stinger"><label class="form-check-label" for="stinger">Wipe when the background changes <kbd>S</kbd></label></div>
-        <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="vidSound"><label class="form-check-label" for="vidSound">Videos with sound</label></div>
+        <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="vidSound"><label class="form-check-label" for="vidSound" title="Videos in Hall Media › Videos always play with sound (each has its own sound and volume on the Videos page)">Moving backgrounds with sound</label></div>
         <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="vidOnce"><label class="form-check-label" for="vidOnce">Videos play once</label></div>
       </div>
       <div class="mdbar" id="mdBar"></div>
@@ -549,6 +549,7 @@
         <a href="#set-songs"><i class="bi bi-folder2-open"></i> Song library</a>
         <a href="#set-screen"><i class="bi bi-display"></i> Lyrics screen</a>
         <a href="#set-output"><i class="bi bi-badge-4k"></i> Program output</a>
+        <a href="#set-menu"><i class="bi bi-layout-sidebar"></i> Side menu</a>
         <a href="#designs"><i class="bi bi-palette"></i> Designs</a>
         <a href="#set-keys"><i class="bi bi-keyboard"></i> Shortcuts</a>
         <a href="#share"><i class="bi bi-broadcast"></i> Share</a>
@@ -589,6 +590,16 @@
           <label>Program size <select id="setProgQ" class="form-select form-select-sm"><option value="2160">4K (3840 × 2160)</option><option value="1080">1080p Full HD (1920 × 1080)</option><option value="720">720p (1280 × 720)</option></select></label>
         </div>
         <p class="hint mb-0">Like OBS or vMix: whatever is in Program goes to the stream, the recording and every hall screen (a rundown cue set for some screens only stays on those screens). 4K needs a strong computer and about 25 Mbps upload; Facebook and Twitch take up to 1080p. Windows: the app makes the Program itself, nothing to pick. Mac: pick the Output window if asked.</p>
+      </section>
+
+      <section class="setsec" id="set-menu">
+        <header><i class="bi bi-layout-sidebar"></i><div><h6>Side menu</h6><p>Show every page, or only the ones you use. A hidden page's Dashboard card, checks and settings are hidden too. Its shortcut keys still work.</p></div></header>
+        <div class="d-flex gap-3 mb-2">
+          <div class="form-check m-0"><input class="form-check-input" type="radio" name="menuMode" id="menuAll" value="all"><label class="form-check-label" for="menuAll">Show all menus</label></div>
+          <div class="form-check m-0"><input class="form-check-input" type="radio" name="menuMode" id="menuPick" value="pick"><label class="form-check-label" for="menuPick">Show selected menus</label></div>
+        </div>
+        <div class="menupick" id="menuList"></div>
+        <p class="hint mb-0">Dashboard and Settings always show, so you can come back here.</p>
       </section>
 
       <section class="setsec" id="designs">

@@ -304,7 +304,7 @@
       }
       if (mFade) { clearInterval(mFade); mFade = 0; }
       if (au.dataset.src !== m.src) { au.dataset.src = m.src; au.src = m.src; }
-      au.loop = !!m.loop; au.volume = Math.max(0, Math.min(1, m.vol == null ? 0.8 : m.vol));
+      au.loop = !!m.loop; au.volume = Math.max(0, Math.min(1, m.vol == null ? 0.8 : m.vol)); au.muted = !!m.muted;
       let t = mAt(m); if (m.loop && au.duration) t %= au.duration;
       if (au.readyState && Math.abs(au.currentTime - t) > 0.8) try { au.currentTime = t; } catch (e) {}
       if (m.paused) au.pause(); else if (au.paused && !au.ended) au.play().catch(() => {});

@@ -65,6 +65,36 @@
   const tab = name => { $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name)); $$('.tab').forEach(t => t.classList.toggle('on', t.id === 't-' + name)); store.set('tab', name); };
   $$('#tabs button').forEach(b => b.onclick = () => tab(b.dataset.tab));
   // Settings: the links at the top scroll to their section
+  // ---------- Settings › Side menu: show all the pages, or only the ones ticked (settings.menus = { mode, show: [tab names] })
+  const MENU_KEEP = ['dash', 'settings'];
+  // a page hidden in Settings › Side menu: its menu button, its Dashboard card, its Checks and its Settings parts go too
+  const menuHidden = p => { const m = APP.state.settings.menus || {}; return m.mode === 'pick' && !MENU_KEEP.includes(p) && !(m.show || []).includes(p); };
+  const MENU_SET = { 'set-sources': ['lyrics', 'bible'], 'set-songs': ['lyrics'], 'set-screen': ['lyrics', 'bible'], 'set-output': ['stream', 'rec'] };
+  function menuApply(s) {
+    const m = s.settings.menus || {}, pick = m.mode === 'pick', show = new Set(m.show || []);
+    const hid = $$('#tabs button[data-tab]').map(b => b.dataset.tab).filter(t => pick && !MENU_KEEP.includes(t) && !show.has(t));
+    let css = hid.map(t => `.dcard[data-page="${t}"]`).join(',');
+    for (const [id, pages] of Object.entries(MENU_SET)) if (pages.every(p => hid.includes(p))) css += (css ? ',' : '') + `#${id},#setNav a[href="#${id}"]`;
+    let st = $('#menuHideCss'); if (!st) { st = document.createElement('style'); st.id = 'menuHideCss'; document.head.appendChild(st); }
+    const rule = css ? css + '{display:none!important}' : ''; if (st.textContent !== rule) st.textContent = rule;
+    $$('#tabs button[data-tab]').forEach(b => { b.hidden = pick && !MENU_KEEP.includes(b.dataset.tab) && !show.has(b.dataset.tab); });
+    const cg = $('#camGrp'); if (cg) cg.hidden = [...cg.querySelectorAll('button')].every(b => b.hidden);
+    if ($('#menuAll')) { $('#menuAll').checked = !pick; $('#menuPick').checked = pick; }
+    const box = $('#menuList'); if (!box) return;
+    box.classList.toggle('off', !pick);
+    const items = $$('#tabs button[data-tab]').filter(b => !MENU_KEEP.includes(b.dataset.tab));
+    const key = items.map(b => b.dataset.tab + (show.has(b.dataset.tab) ? 1 : 0)).join() + pick;
+    if (box.dataset.key === key) return; box.dataset.key = key;
+    box.innerHTML = items.map(b => `<label class="form-check m-0"><input class="form-check-input" type="checkbox" value="${b.dataset.tab}"${show.has(b.dataset.tab) || !pick && !m.show ? ' checked' : ''}${pick ? '' : ' disabled'}><span class="form-check-label"><i class="${b.querySelector('i').className}"></i> ${b.querySelector('span').textContent}</span></label>`).join('');
+  }
+  APP.onState(menuApply);
+  $$('input[name="menuMode"]').forEach(r => r.onchange = () => APP.change(s => {
+    const m = s.settings.menus = s.settings.menus || {}; m.mode = $('#menuPick').checked ? 'pick' : 'all';
+    if (m.mode === 'pick' && !m.show) m.show = $$('#tabs button[data-tab]').map(b => b.dataset.tab).filter(t => !MENU_KEEP.includes(t));
+  }));
+  $('#menuList').onchange = e => { const c = e.target.closest('input'); if (!c) return; APP.change(s => {
+    const m = s.settings.menus = s.settings.menus || { mode: 'pick' }; const L = new Set(m.show || []); if (c.checked) L.add(c.value); else L.delete(c.value); m.show = [...L];
+  }); };
   $('#setNav').onclick = e => { const a = e.target.closest('a'); if (!a) return; e.preventDefault(); const t = $(a.getAttribute('href')); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); $$('#setNav a').forEach(x => x.classList.toggle('on', x === a)); };
   // Designs is in Settings now (it was a page of its own)
   if (store.get('tab') === 'design') { store.set('tab', 'settings'); setTimeout(() => { const d = $('#designs'); if (d) d.scrollIntoView(); }, 300); }
@@ -101,7 +131,8 @@
   });
 
   // ---------- Preview / Take
-  const toPreview = main => APP.change(s => { s.preview.main = main; });
+  // tog: a click on what is already in Preview takes it out again
+  const toPreview = (main, tog) => APP.change(s => { s.preview.main = tog && main && s.preview.main && JSON.stringify(s.preview.main) === JSON.stringify(main) ? null : main; });
   // Take: everything waiting in Preview goes out: the words / verse / slide, a new background, overlays
   // the transition (beside Take): settings.trans = { k: cut | fade | dip | slide | zoom | wipe | stinger, ms }
   const trK = s => ((s.settings.trans || {}).k) || 'fade';
@@ -487,7 +518,7 @@
         d.onclick = e => {
           const a = (e.target.closest('button') || {}).dataset?.a;
           if (a === 'rd') return rdBible(it);
-          if (!a) { last = 'bible'; store.set('lastWords', last); return toPreview(blMain(it)); }
+          if (!a) { last = 'bible'; store.set('lastWords', last); return toPreview(blMain(it), true); }
           APP.change(t => { const B = t.bibleList, j = a === 'up' ? i - 1 : i + 1; if (a === 'x') B.splice(i, 1); else if (j >= 0 && j < B.length) [B[i], B[j]] = [B[j], B[i]]; });
         };
         box.appendChild(d);
@@ -629,7 +660,7 @@
       const img = d.querySelector('.ltth'); if (img) img.onerror = () => { img.style.visibility = 'hidden'; };
       d.onclick = async e => {
         const b = e.target.closest('button'), a = b ? b.dataset.a : 'pv';
-        if (a === 'pv') { ltLoad(x); return ovPut(ltObj(x), ovCh('lt') - 1, false); }
+        if (a === 'pv') { ltLoad(x); return ovPut(ltObj(x), ovCh('lt') - 1, false, true); }
         if (a === 'out') return ovPut(ltObj(x), ovCh('lt') - 1, true);
         if (a === 'hide') return APP.change(t => { t.program.ov.forEach((o, i) => { if (o && JSON.stringify(o) === j) t.program.ov[i] = null; }); });
         if (a === 'ed') { ltLoad(x); return ltEditSet(x.id); }
@@ -658,7 +689,7 @@
     : o.kind === 'ticker' ? o.items.split('\n')[0] : o.kind === 'bug' ? (o.src ? decodeURIComponent(o.src.split('/').pop()) : 'church logo') : '';
   const ovItem = sec => sec === 'lt' ? ltItem($('#ltKind').value) : sec === 'ticker' ? tkItem() : sec === 'bug' ? Object.assign({ kind: 'bug' }, clone(APP.state.settings.bug)) : { kind: 'spin' };
   const ovNeed = sec => { tab(sec); toast('Type the ticker lines first', 'info'); };
-  const ovPreview = sec => { const it = ovItem(sec); if (!it) return ovNeed(sec); return APP.change(s => { s.preview.ov[ovCh(sec) - 1] = it; }); };
+  const ovPreview = (sec, tog) => { const it = ovItem(sec); if (!it) return ovNeed(sec); return APP.change(s => { const i = ovCh(sec) - 1; s.preview.ov[i] = tog && s.preview.ov[i] && JSON.stringify(s.preview.ov[i]) === JSON.stringify(it) ? null : it; }); };
   const ovOut = sec => { const it = ovItem(sec); if (!it) return ovNeed(sec); return APP.change(s => { const i = ovCh(sec) - 1; s.program.ov[i] = it; s.program.ovLast[i] = it; s.preview.ov[i] = null; }); };
   const ovHide = sec => APP.change(s => { s.program.ov.forEach((o, i) => { if (o && o.kind === sec) s.program.ov[i] = null; }); s.preview.ov.forEach((o, i) => { if (o && o.kind === sec) s.preview.ov[i] = null; }); });
   // the number button: out if it is on; else what waits in Preview on it, else what it showed last
@@ -750,9 +781,9 @@
     document.addEventListener('bgs', draw);
   })();
   // a background waits in Preview (it shows behind Preview's words) until Out / Take; Black (0) goes out at once
-  const bgPreview = b => APP.change(s => { if (b.kind === 'video') { b.sound = $('#vidSound').checked; b.loop = !$('#vidOnce').checked; } s.preview.bg = b; });
+  const bgPreview = b => APP.change(s => { if (b.kind === 'video') { b.sound = !IA(b.src).mute; b.loop = !$('#vidOnce').checked; } s.preview.bg = s.preview.bg && bgKey(s.preview.bg) === bgKey(b) ? null : b; });
   const setBg = (b, wipe) => APP.change(s => {
-    if (b.kind === 'video') { b.sound = $('#vidSound').checked; b.loop = !$('#vidOnce').checked; }
+    if (b.kind === 'video') { b.sound = !IA(b.src).mute; b.loop = !$('#vidOnce').checked; }
     s.program.bg = b;
     vstart(s, b);
     if (wipe !== false && s.settings.stinger) s.fx = { kind: 'stinger', id: Date.now() };
@@ -778,7 +809,10 @@
         t.className = 'tile'; t.dataset.key = bgKey(it.b);
         if (it.thumb) t.style.backgroundImage = `url("${it.thumb}")`;
         t.innerHTML = (it.video ? `<video src="${it.video}#t=1" muted preload="metadata"></video>` : '') + (n <= 9 ? `<em>${n}</em>` : '') + `<span>${esc(it.label)}</span>`;
-        t.title = it.label; t.onclick = () => bgPreview(it.b);
+        const own = it.b.src && it.b.src.startsWith('/__file/');
+        if (own) { const x = document.createElement('button'); x.className = 'tdel'; x.title = 'Delete this file (it goes to Hall Media › Deleted)'; x.innerHTML = '<i class="bi bi-trash"></i>'; t.appendChild(x); }
+        if (own && it.b.kind === 'video') { const m = document.createElement('button'); const a = IA(it.b.src); m.className = 'tmute' + (a.mute ? ' muted' : ''); m.title = 'Sound on / off for this video'; m.innerHTML = `<i class="bi bi-volume-${a.mute ? 'mute' : 'up'}-fill"></i>`; t.appendChild(m); }
+        t.title = it.label; t.onclick = e => { if (e.target.closest('.tdel')) return mediaDel(it.b.src, it.label); if (e.target.closest('.tmute')) return iaSet(it.b.src, a => { a.mute = !a.mute; }).then(() => { const a = IA(it.b.src), m = t.querySelector('.tmute'); m.classList.toggle('muted', a.mute); m.innerHTML = `<i class="bi bi-volume-${a.mute ? 'mute' : 'up'}-fill"></i>`; }); bgPreview(it.b); };
         el.appendChild(t);
       }
     };
@@ -1057,7 +1091,7 @@
           if (b.dataset.e === 'h') return slideHide(d, f, !hid);
           slideMove(d, f, k + (b.dataset.e === 'l' ? -1 : 1));
         };
-      } else t.onclick = () => toPreview(slideOf(d, i));
+      } else t.onclick = () => toPreview(slideOf(d, i), true);
       $('#prSlides').appendChild(t);
     });
     markSlides(APP.state);
@@ -1206,7 +1240,7 @@
       + '<span class="st"></span>';
     const a = n => p.querySelector(`[data-a="${n}"]`);
     if (ov) {
-      a('pv').onclick = () => ovPreview(sec); a('out').onclick = () => ovOut(sec); a('hide').onclick = () => ovHide(sec);
+      a('pv').onclick = () => ovPreview(sec, true); a('out').onclick = () => ovOut(sec); a('hide').onclick = () => ovHide(sec);
       p.querySelector('.ovsel').onchange = e => store.set('ov.' + sec, +e.target.value);
     } else if (sec === 'bg') { a('out').onclick = bgOut; a('hide').onclick = () => setBg({ kind: 'black' }); }
     else if (sec === 'video') { a('pv').onclick = () => { if (vSel) vPick(vSel); else toast('Click a video first', 'info'); }; a('out').onclick = () => { if (APP.state.preview.bg && APP.state.preview.bg.kind === 'video') bgOut(); else if (vSel) vGo(vSel); }; a('hide').onclick = () => setBg({ kind: 'black' }); }
@@ -1286,6 +1320,10 @@
     moved.forEach(([w, k]) => toast('Overlay ' + (w + 1) + ' is in use: this goes on overlay ' + (k + 1), 'info'));
     drawRundown(APP.state);
   }
+  // is this cue in Preview now (its words / graphic, background, music or overlay)
+  const same = (a, b) => !!a && !!b && JSON.stringify(a) === JSON.stringify(b);
+  const rdInPv = (s, it) => { const c = it && it.cue || {}; return same(c.main, s.preview.main) || same(c.bg, s.preview.bg) || same(c.music, s.preview.music) || (c.ov || []).some(o => o && s.preview.ov.some(p => same(o, p))); };
+  const rdOutPv = it => { const c = it.cue || {}; rdAt = -1; store.set('rdAt', -1); return APP.change(s => { if (same(c.main, s.preview.main)) s.preview.main = null; if (same(c.bg, s.preview.bg)) s.preview.bg = null; if (same(c.music, s.preview.music)) s.preview.music = null; s.preview.ov = s.preview.ov.map(p => (c.ov || []).some(o => same(o, p)) ? null : p); s.preview.to = null; }).then(() => drawRundown(APP.state)); };
   const rdNext = () => { const R = APP.state.rundown; let i = rdAt; do { i++; } while (i < R.length && R[i].head); if (i < R.length) rdCue(i); else toast('That was the last cue', 'info'); };
   const rdGo = async () => { await take(); if (rdAt >= 0) { rdLive = rdAt; store.set('rdLive', rdLive); } drawRundown(APP.state); };
   $('#rdNext').onclick = rdNext;
@@ -1476,7 +1514,7 @@
       d.onclick = async e => {
         const b = e.target.closest('button'), a = b && b.dataset.a;
         if (!a) return rdCue(i);
-        if (a === 'pv') return rdCue(i);
+        if (a === 'pv') { if (rdAt === i && rdInPv(APP.state, R[i])) return rdOutPv(R[i]); return rdCue(i); }
         if (a === 'go') { await rdCue(i); return rdGo(); }
         if (a === 'hide') return rdHide(i);
         if (a === 'to') return rdTo(i);
@@ -1508,9 +1546,10 @@
     return j;
   }
   // put an overlay item in Preview (out = false) or straight out
-  function ovPut(it, j, out) {
+  function ovPut(it, j, out, tog) {
     let moved = -1;
     const p = APP.change(s => {
+      if (tog && !out) { const w = s.preview.ov.findIndex(o => o && JSON.stringify(o) === JSON.stringify(it)); if (w >= 0) { s.preview.ov[w] = null; return; } }
       const k = ovSlot(s, j, it); if (k !== j) moved = k;
       if (out) { s.program.ov[k] = clone(it); s.program.ovLast[k] = clone(it); s.preview.ov[k] = null; } else s.preview.ov[k] = clone(it);
     });
@@ -1817,12 +1856,68 @@
       box.appendChild(d);
     });
   }
-  const mediaRow = (it, add) => { const d = document.createElement('div'); d.className = 'it'; d.title = it.name; d.innerHTML = `<span>${esc(it.name)}</span><button data-a="rd" title="Add to the rundown"><i class="bi bi-list-ol"></i></button><button data-a="set" title="Add to the set list">+</button>`; return d; };
+  const mediaRow = (it, add) => { const d = document.createElement('div'); d.className = 'it'; d.title = it.name; d.dataset.src = it.src; d.innerHTML = `<span>${esc(it.name)}</span>${iaHtml(it.src)}<button data-a="rd" title="Add to the rundown"><i class="bi bi-list-ol"></i></button><button data-a="set" title="Add to the set list">+</button><button data-a="del" class="ia-del" title="Delete this file (it goes to Hall Media › Deleted)"><i class="bi bi-trash"></i></button>`; return d; };
+
+  // ---------- sound per item: settings.itemAudio[src] = { vol 0-1, mute }. Videos (Hall Media › Videos) and music play
+  // with sound unless muted here; moving backgrounds are silent unless "Moving backgrounds with sound" is on.
+  function IA(src) {
+    const a = (APP.state.settings.itemAudio || {})[src] || {}, f = allMedia.find(i => APP.media(i.name) === src) || {};
+    const music = f.kind === 'audio', bgv = f.folder === 'Backgrounds';
+    return { vol: a.vol != null ? a.vol : music ? 0.8 : 1, mute: a.mute != null ? !!a.mute : bgv && !$('#vidSound').checked };
+  }
+  // change one item's sound; what is playing now follows at once
+  const iaSet = (src, fn) => APP.change(t => {
+    const L = t.settings.itemAudio = t.settings.itemAudio || {};
+    const a = Object.assign(IA(src), L[src] || {}); fn(a); a.vol = Math.max(0, Math.min(1, a.vol)); L[src] = { vol: a.vol, mute: !!a.mute };
+    if (t.vplay && t.vplay.src === src) { t.vplay.vol = a.vol; t.vplay.muted = !!a.mute; }
+    if (t.program.bg && t.program.bg.src === src) t.program.bg.sound = !a.mute;
+    if (t.music && t.music.src === src) { t.music.vol = a.vol; t.music.muted = !!a.mute; }
+  });
+  // the sound of each row (mute button, volume), kept up to date without drawing the list again
+  const iaHtml = src => { const a = IA(src); return `<button data-a="mute" class="ia-m${a.mute ? ' muted' : ''}" title="Sound on / off for this item"><i class="bi bi-volume-${a.mute ? 'mute' : 'up'}-fill"></i></button><input type="range" class="ia-v" data-a="vol" min="0" max="100" value="${Math.round(a.vol * 100)}" title="Volume of this item">`; };
+  function iaRows() {
+    $$('.it[data-src]').forEach(d => {
+      const a = IA(d.dataset.src), m = d.querySelector('.ia-m'), v = d.querySelector('.ia-v'); if (!m) return;
+      m.classList.toggle('muted', a.mute); m.innerHTML = `<i class="bi bi-volume-${a.mute ? 'mute' : 'up'}-fill"></i>`;
+      if (document.activeElement !== v) v.value = Math.round(a.vol * 100);
+    });
+  }
+  APP.onState(iaRows);
+  // a row's own buttons: sound, volume, delete; true when the click was one of them
+  function iaClick(e, it) {
+    const el = e.target.closest('[data-a]'), a = el && el.dataset.a;
+    if (a === 'mute') { iaSet(it.src, x => { x.mute = !x.mute; }); return true; }
+    if (a === 'vol') return true;
+    if (a === 'del') { mediaDel(it.src, it.name); return true; }
+    return false;
+  }
+  document.addEventListener('input', e => { const v = e.target.closest('.ia-v'), d = v && v.closest('[data-src]'); if (d) iaSet(d.dataset.src, x => { x.vol = +v.value / 100; }); });
+
+  // ---------- delete (Media, Videos, Music): the file goes to Hall Media › Deleted (it can be got back from there)
+  async function mediaDel(src, label) {
+    const f = allMedia.find(i => APP.media(i.name) === src); if (!f) return;
+    const s = APP.state, onAir = (s.program.bg && s.program.bg.src === src) || (s.music && s.music.src === src);
+    if (onAir) { Swal.fire({ icon: 'info', title: 'It is on now', text: '"' + label + '" is on the hall screen or playing. Take it off first, then delete it.' }); return; }
+    const inRd = (s.rundown || []).some(it => JSON.stringify(it.cue || {}).includes(JSON.stringify(src)));
+    if (!(await ask('Delete "' + label + '"?', 'It is moved to Hall Media › Deleted (you can get it back from there).' + (inRd ? ' A rundown cue uses it: that cue will not play.' : ''), 'Delete'))) return;
+    // the Preview monitor holds the file open: take it off Preview first
+    if (s.preview.bg && s.preview.bg.src === src || s.preview.music && s.preview.music.src === src) { await APP.change(t => { if (t.preview.bg && t.preview.bg.src === src) t.preview.bg = null; if (t.preview.music && t.preview.music.src === src) t.preview.music = null; }); await new Promise(r => setTimeout(r, 800)); }
+    const r = await APP.post('/__media/delete?name=' + encodeURIComponent(f.name));
+    if (!r || !r.ok) { Swal.fire({ icon: 'error', title: 'Not deleted', text: (r && r.error) || 'The app did not answer.' }); return; }
+    await APP.change(t => {
+      t.videoList = (t.videoList || []).filter(v => v.src !== src); t.musicList = (t.musicList || []).filter(m => m.src !== src);
+      if (t.preview.bg && t.preview.bg.src === src) t.preview.bg = null;
+      if (t.preview.music && t.preview.music.src === src) t.preview.music = null;
+      if (t.settings.itemAudio) delete t.settings.itemAudio[src];
+    });
+    toast('Deleted: ' + label);
+    loadBgs();
+  }
 
   // ---------- videos: played as the hall background (state.vplay: the program video's play / pause / time / sound)
   const vItems = () => allMedia.filter(i => i.kind === 'video' && i.folder !== 'Stingers').map(i => ({ name: i.file || i.name, src: APP.media(i.name) }));
-  const vBg = v => ({ kind: 'video', src: v.src, name: v.name, sound: $('#vidSound').checked, loop: !$('#vidOnce').checked });
-  function vstart(s, b) { if (b && b.kind === 'video') s.vplay = { src: b.src, name: b.name, paused: false, pos: 0, at: Date.now(), vol: s.vplay && s.vplay.vol != null ? s.vplay.vol : 1, muted: !b.sound, loop: b.loop !== false }; }
+  const vBg = v => ({ kind: 'video', src: v.src, name: v.name, sound: !IA(v.src).mute, loop: !$('#vidOnce').checked });
+  function vstart(s, b) { if (b && b.kind === 'video') s.vplay = { src: b.src, name: b.name, paused: false, pos: 0, at: Date.now(), vol: IA(b.src).vol, muted: IA(b.src).mute, loop: b.loop !== false }; }
   function vLive(s) { const p = s.vplay, b = s.program.bg; return p && b && b.kind === 'video' && b.src === p.src ? p : null; }
   const vSet = fn => APP.change(s => { const p = vLive(s); if (!p) return; const t = at(p); fn(p, t); });
   let vSel = null, vDur = 0;
@@ -1834,7 +1929,7 @@
     const L = vItems(), box = $('#vdList');
     $('#vdCount').textContent = L.length ? '(' + L.length + ')' : '';
     box.innerHTML = L.length ? '' : '<div class="empty"><b>Add videos</b> (they are copied into Hall Media › Videos).</div>';
-    for (const v of L) { const d = mediaRow(v); d.onclick = e => { const a = (e.target.closest('button') || {}).dataset?.a; if (a === 'rd') return vRd(v); if (a === 'set') return APP.change(t => { t.videoList.push(v); }); vPick(v); }; box.appendChild(d); }
+    for (const v of L) { const d = mediaRow(v); d.onclick = e => { if (iaClick(e, v)) return; const a = (e.target.closest('button') || {}).dataset?.a; if (a === 'rd') return vRd(v); if (a === 'set') return APP.change(t => { t.videoList.push(v); }); vPick(v); }; box.appendChild(d); }
   }
   $('#vdAuto').checked = store.get('vdAuto', true); $('#vdAuto').onchange = () => store.set('vdAuto', $('#vdAuto').checked);
   $('#vdClear').onclick = async () => { if (await ask('Clear the video set list?', 'The videos stay in Hall Media.', 'Clear')) APP.change(s => { s.videoList = []; }); };
@@ -1844,8 +1939,8 @@
   $('#vpRestart').onclick = () => vSet(p => { p.pos = 0; p.at = Date.now(); });
   $('#vpNext').onclick = () => { const p = vLive(APP.state), n = p && vNext(p.src); if (n) vGo(n); else toast('That was the last video of the set list', 'info'); };
   $('#vpLoop').onclick = () => vSet((p, t) => { p.loop = !p.loop; p.pos = t; p.at = Date.now(); });
-  $('#vpMute').onclick = () => vSet(p => { p.muted = !p.muted; });
-  $('#vpVol').oninput = () => vSet(p => { p.vol = +$('#vpVol').value / 100; });
+  $('#vpMute').onclick = () => { const p = vLive(APP.state); if (p) iaSet(p.src, a => { a.mute = !p.muted; }); };
+  $('#vpVol').oninput = () => { const p = vLive(APP.state); if (p) iaSet(p.src, a => { a.vol = +$('#vpVol').value / 100; }); };
   $('#vpSeek').onchange = () => vSet(p => { p.pos = +$('#vpSeek').value / 1000 * vDur; p.at = Date.now(); });
   let vEnded = 0;
   setInterval(() => {
@@ -1870,7 +1965,7 @@
   // ---------- music: plays through this computer's sound; state.music = what plays (and from when), preview.music = ready
   const au = new Audio(); au.preload = 'auto';
   const mItems = () => allMedia.filter(i => i.kind === 'audio').map(i => ({ name: (i.file || i.name).replace(/\.\w+$/, ''), src: APP.media(i.name) }));
-  function mstart(s, m) { if (m) s.music = { src: m.src, name: m.name, paused: false, pos: 0, at: Date.now(), vol: s.music && s.music.vol != null ? s.music.vol : 0.8, loop: false }; }
+  function mstart(s, m) { if (m) s.music = { src: m.src, name: m.name, paused: false, pos: 0, at: Date.now(), vol: IA(m.src).vol, muted: IA(m.src).mute, loop: false }; }
   const mSet = fn => APP.change(s => { const m = s.music; if (!m) return; fn(m, at(m)); });
   let mFading = false;
   const mFade = () => new Promise(done => {
@@ -1879,7 +1974,7 @@
     const step = () => { const k = Math.min(1, (Date.now() - t0) / 2500); au.volume = v0 * (1 - k); if (k < 1) return requestAnimationFrame(step); mFading = false; APP.change(s => { s.music = null; }); done(); };
     step();
   });
-  const mCue = m => APP.change(s => { s.preview.music = m; });
+  const mCue = m => APP.change(s => { s.preview.music = s.preview.music && s.preview.music.src === m.src ? null : m; });
   const mRd = m => { rdPush([{ label: m.name, cue: { music: m } }]); toast('Added to the rundown: ' + m.name); };
   const mPlayNow = m => APP.change(s => { mstart(s, m); s.preview.music = null; });
   function drawMusic() {
@@ -1888,8 +1983,8 @@
     box.innerHTML = L.length ? '' : '<div class="empty"><b>Add music</b> (it is copied into Hall Media › Music).</div>';
     for (const m of L.filter(m => !f || m.name.toLowerCase().includes(f))) {
       const d = mediaRow(m); d.classList.toggle('on', !!(APP.state.music && APP.state.music.src === m.src));
-      d.onclick = e => { const a = (e.target.closest('button') || {}).dataset?.a; if (a === 'rd') return mRd(m); if (a === 'set') return APP.change(t => { t.musicList.push(m); }); mCue(m); };
-      d.ondblclick = () => mPlayNow(m);
+      d.onclick = e => { if (iaClick(e, m)) return; const a = (e.target.closest('button') || {}).dataset?.a; if (a === 'rd') return mRd(m); if (a === 'set') return APP.change(t => { t.musicList.push(m); }); mCue(m); };
+      d.ondblclick = e => { if (!e.target.closest('[data-a]')) mPlayNow(m); };
       box.appendChild(d);
     }
   }
@@ -1902,7 +1997,7 @@
   $('#mpPrev').onclick = () => { const m = APP.state.music, n = m && mStep(m.src, -1); if (n) mPlayNow(n); else mSet(x => { x.pos = 0; x.at = Date.now(); }); };
   $('#mpFade').onclick = mFade;
   $('#mpLoop').onclick = () => mSet((m, t) => { m.loop = !m.loop; m.pos = t; m.at = Date.now(); });
-  $('#mpVol').oninput = () => mSet(m => { m.vol = +$('#mpVol').value / 100; });
+  $('#mpVol').oninput = () => { const m = APP.state.music; if (m) iaSet(m.src, a => { a.vol = +$('#mpVol').value / 100; }); };
   $('#mpSeek').onchange = () => mSet(m => { m.pos = +$('#mpSeek').value / 1000 * (au.duration || 0); m.at = Date.now(); });
   // the sound follows the state (so the rundown, Take and the buttons all work the same way)
   function msync(s) {
@@ -1911,7 +2006,7 @@
     if (au.dataset.src !== m.src) { au.dataset.src = m.src; au.src = m.src; }
     au.loop = !!m.loop;
     if (!mFading) au.volume = Math.max(0, Math.min(1, m.vol == null ? 0.8 : m.vol));
-    au.muted = !!((s.settings.mute || {}).all || (s.settings.mute || {}).music);
+    au.muted = !!(m.muted || (s.settings.mute || {}).all || (s.settings.mute || {}).music);
     let t = at(m); if (m.loop && au.duration) t %= au.duration;
     if (au.readyState && Math.abs(au.currentTime - t) > 0.8) try { au.currentTime = t; } catch (e) {}
     if (m.paused) au.pause(); else if (au.paused && !au.ended) au.play().catch(() => {});
@@ -1971,7 +2066,7 @@
     msync(s); drawStingers(s);
     setRows($('#vdSet'), s.videoList || [], v => v.name, v => vPick(v), vRd, 'videoList', 'Add videos with + .');
     setRows($('#muSet'), s.musicList || [], m => m.name, m => mCue(m), mRd, 'musicList', 'Add songs with + .');
-    setRows($('#anList'), s.annList || [], anLabel, f => { anFill(f); toPreview(anMain(f)); }, anRd, 'annList', 'Write an announcement above, then <b>Add to the announcement list</b>.');
+    setRows($('#anList'), s.annList || [], anLabel, f => { anFill(f); toPreview(anMain(f), true); }, anRd, 'annList', 'Write an announcement above, then <b>Add to the announcement list</b>.');
     $('#anCount').textContent = (s.annList || []).length ? '(' + s.annList.length + ')' : '';
     $$('#vdSet .it').forEach((d, i) => d.classList.toggle('on', !!(vLive(s) && s.videoList[i] && s.videoList[i].src === s.vplay.src)));
     $$('#muSet .it').forEach((d, i) => d.classList.toggle('on', !!(s.music && s.musicList[i] && s.musicList[i].src === s.music.src)));
@@ -2732,8 +2827,10 @@
   const fileOk = async src => { try { const r = await fetch(src, { method: 'HEAD', cache: 'no-store' }); return r.ok; } catch (e) { return false; } };
   async function chkRun() {
     const s = APP.state, R = [];
-    const add = (group, k, title, detail, fix) => R.push({ group, k, title, detail: detail || '', fix });
-    const go = t => ({ label: 'Open', run: () => tab(t) });
+    // a check for a page hidden in Settings › Side menu is left out
+    const GP = { 'Lyrics and Bible': ['lyrics', 'bible'], Cameras: ['cams'], Stream: ['stream'], Record: ['rec'], Rundown: ['rundown'], Sound: ['audio'] };
+    const add = (group, k, title, detail, fix) => { if (!(fix && fix.page && menuHidden(fix.page)) && !(GP[group] && GP[group].every(menuHidden))) R.push({ group, k, title, detail: detail || '', fix }); };
+    const go = t => ({ label: 'Open', page: t, run: () => tab(t) });
     // the hall screen
     await displays();
     const D = out.displays || [], O = out.output || {};
@@ -3445,7 +3542,7 @@
   function drawDash(s) {
     const box = $('#dashGrid'); if (!box || !$('#t-dash').classList.contains('on')) return;
     if (!box.children.length) {
-      box.innerHTML = DASH.map(([sec, name, ic, page]) => `<div class="dcard" data-sec="${sec}">
+      box.innerHTML = DASH.map(([sec, name, ic, page]) => `<div class="dcard" data-sec="${sec}" data-page="${page}">
         <div class="dhead"><i class="bi bi-${ic}"></i><b>${name}</b><span class="dov"></span><button class="dgear" data-go="${page}" title="Open ${name}"><i class="bi bi-gear"></i></button></div>
         <div class="dthumb"><span class="dst"></span><div class="dimg"></div><div class="dtxt"><b></b><small></small></div></div>
         <div class="dbtns">${sec === 'rec' ? '<button class="btn btn-sm btn-danger" data-a="rec"><i class="bi bi-record-fill"></i> Record all / Stop</button>' : sec === 'stream' ? '<button class="btn btn-sm btn-danger" data-a="stream"><i class="bi bi-broadcast"></i> Go live / End</button>' : sec === 'checks' ? '<button class="btn btn-sm btn-primary" data-a="chk"><i class="bi bi-play-circle"></i> Run the checks</button>' : sec === 'audio' ? '<button class="btn btn-sm btn-outline-secondary" data-a="mute" title="Mute / unmute all the app sound (M)"><i class="bi bi-volume-mute"></i> Mute all</button>' : `<button class="btn btn-sm btn-outline-primary" data-a="pv" title="Preview"><i class="bi bi-eye"></i></button><button class="btn btn-sm btn-danger" data-a="out" title="Out"><i class="bi bi-play-fill"></i> Out</button><button class="btn btn-sm btn-outline-secondary" data-a="hide" title="${sec === 'bg' ? 'Black' : 'Hide'}"><i class="bi bi-eye-slash"></i></button>`}${OVDEF[sec] != null ? `<select class="form-select form-select-sm dovsel" title="Which overlay it uses">${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n}">Overlay ${n}</option>`).join('')}</select>` : ''}</div>

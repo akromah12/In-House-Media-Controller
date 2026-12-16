@@ -262,6 +262,7 @@ fn route(req: &Req, r: &mut BufReader<TcpStream>, o: &mut Out, ctx: &Ctx) -> std
         "/__media" => { let v = media_list(&ctx.media); o.json(&v) }
         "/__media/open" if post => { let s = req.q("sub"); open_folder(&if MEDIA_DIRS.contains(&s.as_str()) { ctx.media.join(&s) } else { ctx.media.clone() }); o.json(&json!({ "ok": true })) }
         "/__media/add" if post => { let v = media_add(&ctx.media, &req.q("to")); o.json(&v) }
+        "/__media/delete" if post => { let v = media_delete(&ctx.media, &req.q("name")); o.json(&v) }
         "/__bibleshow" => bibleshow(req, o),
         p if p.starts_with("/__file/") => match media_name(&p[8..]) { Some(n) => stream_file(req, o, &ctx.media.join(n)), None => o.status(404) },
         p if p.starts_with("/gfx/") => static_file(req, o, &ctx.brand.join("gfx"), &p[5..]),
@@ -473,6 +474,20 @@ fn media_list(dir: &Path) -> Value {
         }
     }
     json!({ "folder": dir.to_string_lossy(), "items": items })
+}
+/// Delete (Media, Videos, Music): the file is moved into Hall Media › Deleted (not shown in the app), so it can be got
+/// back from there; only Hall Media's own files.
+fn media_delete(dir: &Path, name: &str) -> Value {
+    let Some(n) = media_name(name) else { return json!({ "error": "That is not a Hall Media file." }) };
+    let p = dir.join(&n);
+    if !p.is_file() { return json!({ "error": "The file is not there any more." }); }
+    let d = dir.join("Deleted"); let _ = fs::create_dir_all(&d);
+    let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
+    let ext = ext_of(&p);
+    let mut q = d.join(format!("{}.{}", stem, ext)); let mut k = 2;
+    while q.exists() { q = d.join(format!("{} ({}).{}", stem, k, ext)); k += 1; }
+    let moved = fs::rename(&p, &q).is_ok() || (fs::copy(&p, &q).is_ok() && fs::remove_file(&p).is_ok());
+    if moved { json!({ "ok": true }) } else { let _ = fs::remove_file(&q); json!({ "error": "It could not be deleted: it is in use. Take it off the screens and try again." }) }
 }
 /// Add files: the operator picks files anywhere; each is copied into its folder (pictures: Backgrounds, or Logos when
 /// to = Logos; music: Music; videos: Videos). A name already there gets " (2)".

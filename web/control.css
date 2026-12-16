@@ -560,3 +560,21 @@ details summary { cursor: pointer; }
 .mid .transbox { display: flex; flex-direction: column; gap: 3px; margin-top: 2px; }
 .mid .transbox small { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--bs-secondary-color); text-align: center; }
 .mid .transbox .form-select { font-size: 12px; padding: 2px 22px 2px 6px; background-position: right 4px center; }
+
+/* sound per item (Videos, Music) and delete */
+.list .it .ia-m { padding: 0 6px; }
+.list .it .ia-m.muted { color: var(--bs-danger); border-color: color-mix(in srgb, var(--bs-danger) 50%, transparent); }
+.list .it .ia-v { width: 72px; flex: none; accent-color: var(--ih-accent); cursor: pointer; }
+.list .it .ia-del:hover { color: var(--bs-danger); border-color: var(--bs-danger); }
+.tile .tdel, .tile .tmute { position: absolute; top: 5px; width: 26px; height: 24px; padding: 0; border: 0; border-radius: 5px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; opacity: 0; transition: opacity .15s; z-index: 2; }
+.tile .tdel { right: 5px; }
+.tile .tmute { right: 35px; opacity: .85; }
+.tile .tmute.muted { color: #ff6b6b; opacity: 1; }
+.tile:hover .tdel, .tile:hover .tmute { opacity: 1; }
+.tile .tdel:hover { background: var(--bs-danger); }
+
+/* Settings › Side menu */
+.menupick { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 14px; }
+.menupick.off { opacity: .55; }
+.menupick .form-check-label i { margin-right: 4px; opacity: .8; }
+.side [hidden] { display: none !important; }
