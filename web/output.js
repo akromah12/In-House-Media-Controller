@@ -312,6 +312,12 @@
     au.onloadedmetadata = () => music(APP.state);
     APP.onState(music); music(APP.state);
 
+    // a still Program (a slide, a background) would send almost no frames and the stream would stall: a dot of 2
+    // pixels in the corner, changing a little 30 times a second, keeps the picture coming (it cannot be seen)
+    const tick = document.createElement('div');
+    tick.style.cssText = 'position:fixed;right:0;bottom:0;width:2px;height:2px;z-index:2147483647;pointer-events:none;background:#000';
+    document.body.appendChild(tick);
+    let tk = 0; setInterval(() => { tk ^= 1; tick.style.background = tk ? '#010101' : '#000'; }, 33);
     // this page, recorded by itself
     const PQ = { '2160': [3840, 2160], '1080': [1920, 1080], '720': [1280, 720] };
     const want = () => PQ[APP.state.settings.progQ] || PQ['1080'];
