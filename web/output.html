@@ -20,6 +20,20 @@
   #main.hidden { opacity: 0; }
   .fading { opacity: 0 !important; }
   .waiting { opacity: 0; }
+  /* transitions (Take, Clear, Words: settings.trans), on the background and the words / slides; overlays keep their own */
+  #stage { --tms: 600ms; }
+  #bg > *, #main > * { transition: opacity var(--tms) ease, transform var(--tms) cubic-bezier(.6, 0, .3, 1), clip-path var(--tms) cubic-bezier(.6, 0, .3, 1); }
+  #main { transition-duration: var(--tms); }
+  [data-t="cut"] #bg > *, [data-t="cut"] #main > *, [data-t="cut"] #main { transition: none !important; }
+  [data-t="dip"] #bg > *, [data-t="dip"] #main > * { transition-duration: calc(var(--tms) / 2); }
+  [data-t="dip"] #bg > *:not(.fading), [data-t="dip"] #main > *:not(.fading) { transition-delay: calc(var(--tms) / 2); }
+  [data-t="slide"] #bg > .waiting, [data-t="slide"] #main > .waiting { opacity: 1; transform: translateX(100%); }
+  [data-t="slide"] #bg > .fading, [data-t="slide"] #main > .fading { opacity: 1 !important; transform: translateX(-100%); }
+  [data-t="zoom"] #bg > .waiting, [data-t="zoom"] #main > .waiting { transform: scale(1.15); }
+  [data-t="zoom"] #bg > .fading, [data-t="zoom"] #main > .fading { transform: scale(.9); }
+  [data-t="wipe"] #bg > *, [data-t="wipe"] #main > * { clip-path: inset(0 0 0 0); }
+  [data-t="wipe"] #bg > .waiting, [data-t="wipe"] #main > .waiting { opacity: 1; clip-path: inset(0 100% 0 0); }
+  [data-t="wipe"] #bg > .fading, [data-t="wipe"] #main > .fading { opacity: 1 !important; }
   /* stingers 1-4: the change happens while they cover the screen (about half way); the church's white logo in the middle */
   #wipe { position: absolute; inset: 0; pointer-events: none; overflow: hidden; --w1: #0b6b35; --w2: #ffc23d; --w3: #04170e; }
   #wipe > div, #wipe > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }

@@ -55,14 +55,24 @@
       },
     };
   }
+  // the transition now (settings.trans; a stinger covers the change, a fade under it; Take with a cut: state.tcut)
+  let TR = { k: 'fade', ms: 600 };
+  function trans(s) {
+    const t = s.settings.trans || {}, cut = s.tcut && Date.now() - s.tcut < 1500;
+    let k = cut ? 'cut' : t.k || 'fade'; if (k === 'stinger') k = 'fade';
+    TR = { k, ms: Math.max(100, Math.min(5000, +t.ms || 600)) };
+    stage.dataset.t = k; stage.style.setProperty('--tms', TR.ms + 'ms');
+  }
   function leave(n) {
     let anim = false;
-    try { const w = n.contentWindow; if (w && w.BRAND && w.BRAND.out) { w.BRAND.out(); anim = true; } } catch (e) {}
-    if (n.tagName === 'VIDEO') setTimeout(() => { try { n.pause(); } catch (e) {} }, 700);
+    const inStage = n.parentElement && (n.parentElement.id === 'main' || n.parentElement.id === 'bg');
+    if (inStage && TR.k === 'cut') { if (n.tagName === 'VIDEO') try { n.pause(); } catch (e) {} n.remove(); return; }
+    if (!inStage || TR.k === 'fade' || TR.k === 'dip') {     try { const w = n.contentWindow; if (w && w.BRAND && w.BRAND.out) { w.BRAND.out(); anim = true; } } catch (e) {}
+    }    if (n.tagName === 'VIDEO') setTimeout(() => { try { n.pause(); } catch (e) {} }, 700);
     // a slide stays until the next one has faded in over it (no dip to the background between slides)
-    const late = anim ? 450 : n.classList.contains('slide') ? 350 : 0;
+    const late = anim ? 450 : inStage && TR.k !== 'fade' ? 0 : n.classList.contains('slide') ? 350 : 0;
     setTimeout(() => n.classList.add('fading'), late);
-    setTimeout(() => n.remove(), late + 800);
+    setTimeout(() => n.remove(), late + (inStage ? Math.max(800, TR.ms + 200) : 800));
   }
   const frame = src => { const f = document.createElement('iframe'); f.src = src; f.setAttribute('scrolling', 'no'); return f; };
   // the graphics' own backgrounds are hidden so the hall background (picture, video, motion) shows behind the words
@@ -217,6 +227,7 @@
   let lastFx = null;
   function draw() {
     const s = viewOf(APP.state), P = s.program;
+    trans(s);
     const b = (VIEW === 'preview' && s.preview.bg) || P.bg || { kind: 'black' };   // Preview: a background waiting to go out
     L.bg.set([b.kind, b.src, b.name, b.loop, b.sound].join('|'), () => bgEl(b));
     vsync(s);
