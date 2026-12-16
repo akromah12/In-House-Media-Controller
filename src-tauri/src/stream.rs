@@ -195,11 +195,11 @@ pub fn start(conf: &Path, media: &Path, body: &Value) -> Value {
     // the sound input first: it starts with ffmpeg, as the Program's first piece is made (in time with the picture)
     let mut idx = 0;
     let di = if let Some(d) = &dev {
-        if cfg!(windows) { a.extend(["-f", "dshow", "-rtbufsize", "64M", "-thread_queue_size", "1024", "-audio_buffer_size", "50", "-i"].map(s)); a.push(format!("audio={}", d)); }
-        else { a.extend(["-f", "avfoundation", "-thread_queue_size", "1024", "-i"].map(s)); a.push(format!(":{}", d)); }
+        if cfg!(windows) { a.extend(["-f", "dshow", "-rtbufsize", "64M", "-audio_buffer_size", "50", "-i"].map(s)); a.push(format!("audio={}", d)); }
+        else { a.extend(["-f", "avfoundation", "-i"].map(s)); a.push(format!(":{}", d)); }
         idx += 1; Some(idx - 1)
     } else { None };
-    a.extend(["-thread_queue_size", "1024", "-i", "pipe:0"].map(s));
+    a.extend(["-i", "pipe:0"].map(s));
     let pi = idx; idx += 1;
     let silent = !snd && di.is_none();
     if silent { a.extend(["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"].map(s)); }
@@ -207,7 +207,7 @@ pub fn start(conf: &Path, media: &Path, body: &Value) -> Value {
     let pan = if ch > 0 { format!("pan=stereo|c0=c{c}|c1=c{c},", c = ch - 1) } else { String::new() };
     let mut fc = format!("[{pi}:v:0]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,fps={fps},format=yuv420p[v]");
     match (snd, di) {
-        (true, Some(d)) => fc.push_str(&format!(";[{pi}:a:0]aresample=48000,aformat=channel_layouts=stereo[pa];[{d}:a:0]{pan}aresample=48000:async=1,aformat=channel_layouts=stereo[da];[pa][da]amix=inputs=2:duration=longest:normalize=0[a]")),
+        (true, Some(d)) => fc.push_str(&format!(";[{pi}:a:0]aresample=48000,aformat=channel_layouts=stereo[pa];[{d}:a:0]{pan}aresample=48000:async=1,aformat=channel_layouts=stereo[da];[pa][da]amix=inputs=2:duration=first:normalize=0[a]")),
         (true, None) => fc.push_str(&format!(";[{pi}:a:0]aresample=48000,aformat=channel_layouts=stereo[a]")),
         (false, Some(d)) => fc.push_str(&format!(";[{d}:a:0]{pan}aresample=48000:async=1,aformat=channel_layouts=stereo[a]")),
         (false, None) => {}
@@ -220,7 +220,8 @@ pub fn start(conf: &Path, media: &Path, body: &Value) -> Value {
     let maxk = if kind == "rec" { vk * 3 / 2 } else { vk };
     a.extend(["-b:v".to_string(), format!("{}k", vk), "-maxrate".to_string(), format!("{}k", maxk), "-bufsize".to_string(), format!("{}k", vk * 2)]);
     a.extend(["-c:a".to_string(), "aac".to_string(), "-b:a".to_string(), format!("{}k", ak), "-ar".to_string(), "48000".to_string(), "-ac".to_string(), "2".to_string()]);
-    if silent { a.push(s("-shortest")); }
+    // ends with the Program (a sound input never ends by itself)
+    if silent || di.is_some() { a.push(s("-shortest")); }
     if kind == "rec" {
         // a fragmented MP4: what was recorded plays even if the computer stops halfway
         a.extend(["-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-f", "mp4"].map(s));
