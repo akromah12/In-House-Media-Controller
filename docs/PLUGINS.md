@@ -23,7 +23,7 @@ A plug-in is a folder with a web page and a file `plugin.json`. Zip the folder a
 - `id`: small letters, numbers and `-`. A plug-in with the same id is replaced.
 - `kind`: `graphic` (goes on the screens) or `panel` (a page with buttons for the operator).
 - `full` (graphic): true = full screen; false = over the picture, on an overlay.
-- `fields` (graphic): what the operator can type. `type`: text, area, number, color, date, time or select. `hint`: a line of help under it; `rows`: the height of an area.
+- `fields` (graphic): what the operator can type. `type`: text, area, number, color, date, time, select or image (a picture or SVG; the field is its address). `hint`: a line of help under it; `rows`: the height of an area.
 - `icon`: a name from icons.getbootstrap.com. `page`: another page than `index.html`. `height` (panel): in pixels.
 - `can` (panel): `["control"]` lets it press the app's buttons. The operator is told when it is added.
 

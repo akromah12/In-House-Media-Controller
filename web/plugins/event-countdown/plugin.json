@@ -6,6 +6,8 @@
     { "k": "date", "label": "Date", "type": "date", "def": "" },
     { "k": "time", "label": "Time it starts", "type": "time", "def": "09:00" },
     { "k": "info", "label": "Where, and what to know", "type": "area", "rows": 3, "def": "" },
-    { "k": "done", "label": "Words when it has started", "def": "It is today!" }
+    { "k": "done", "label": "Words when it has started", "def": "It is today!" },
+    { "k": "bg", "label": "Background picture", "type": "image", "def": "" },
+    { "k": "pic", "label": "Picture, logo or vector (top right)", "type": "image", "def": "" }
   ]
 }

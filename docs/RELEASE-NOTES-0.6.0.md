@@ -5,7 +5,8 @@
 - **Live has its own look** (Outputs): for example full words in the hall, and a lower third over the camera on the stream.
   One Next or a clicker moves both.
 - **Screens for Live**: Starting soon, Back soon, Thank you. The hall is not changed.
-- **Design**: make your own lower thirds, titles, tickers and countdowns, with animations in and out. 8 ready-made ones to start from.
+- **Design**: make your own lower thirds, titles, tickers and countdowns, with animations in and out. 8 ready-made ones to start from. Drop or paste
+  your own pictures and **vectors (SVG)** on it, give a logo any colour, and use 13 vector shapes (star, heart, cross, ribbon...).
 - **Inputs**: every camera, sound, song, slide and graphic in one list, each with **Edit**. The pencil on a monitor changes the
   words that are up now.
 - **Outputs**: up to 6 pictures (mixes), each to its own display, window, NDI, stream or recording.

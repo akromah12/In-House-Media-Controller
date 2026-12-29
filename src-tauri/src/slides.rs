@@ -60,10 +60,10 @@ pub fn pick(folder: bool, prompt: &str) -> Option<PathBuf> {
 /// several files at once (Hall Media › Add files): what = Pictures / Music / Videos / all
 pub fn pick_many(what: &str) -> Vec<PathBuf> {
     let (title, win, mac) = match what {
-        "Pictures" => ("Choose pictures", "Pictures|*.png;*.jpg;*.jpeg;*.webp;*.gif", "{\"png\", \"jpg\", \"jpeg\", \"webp\", \"gif\", \"public.image\"}"),
+        "Pictures" => ("Choose pictures", "Pictures|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.svg", "{\"png\", \"jpg\", \"jpeg\", \"webp\", \"gif\", \"svg\", \"public.svg-image\", \"public.image\"}"),
         "Music" => ("Choose music", "Music|*.mp3;*.m4a;*.wav;*.ogg;*.aac;*.flac", "{\"mp3\", \"m4a\", \"wav\", \"ogg\", \"aac\", \"flac\", \"public.audio\"}"),
         "Videos" => ("Choose videos", "Videos|*.mp4;*.m4v;*.mov;*.webm", "{\"mp4\", \"m4v\", \"mov\", \"webm\", \"public.movie\"}"),
-        _ => ("Choose pictures, music or videos", "Pictures, music and videos|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.mp3;*.m4a;*.wav;*.ogg;*.aac;*.flac;*.mp4;*.m4v;*.mov;*.webm", ""),
+        _ => ("Choose pictures, music or videos", "Pictures, music and videos|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.svg;*.mp3;*.m4a;*.wav;*.ogg;*.aac;*.flac;*.mp4;*.m4v;*.mov;*.webm", ""),
     };
     let out = if cfg!(target_os = "macos") {
         let of = if mac.is_empty() { String::new() } else { format!(" of type {}", mac) };

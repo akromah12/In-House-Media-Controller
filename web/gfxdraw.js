@@ -25,6 +25,11 @@
     sway: [{ transform: 'rotate(-3deg)' }, { transform: 'rotate(3deg)' }, { transform: 'rotate(-3deg)' }], glow: [{ filter: 'brightness(1)' }, { filter: 'brightness(1.5)' }, { filter: 'brightness(1)' }], blink: [{ opacity: 1 }, { opacity: .15 }, { opacity: 1 }] };
   const clockT = f => { const d = new Date(); return f === 'date' ? d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }) : d.toLocaleTimeString([], f === '12s' ? { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true } : f === '24' ? { hour: '2-digit', minute: '2-digit', hour12: false } : f === '24s' ? { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false } : { hour: 'numeric', minute: '2-digit', hour12: true }); };
   const countT = (L, end) => { let t = end; if (L.at && /^\d{1,2}:\d{2}$/.test(L.at)) { const d = new Date(), [h, m] = L.at.split(':'); d.setHours(+h, +m, 0, 0); t = +d; } const s = Math.max(0, Math.ceil((t - Date.now()) / 1000)); if (!s) return L.done || '0:00'; const h = Math.floor(s / 3600); return (h ? h + ':' : '') + String(Math.floor(s / 60) % 60).padStart(h ? 2 : 1, '0') + ':' + String(s % 60).padStart(2, '0'); };
+  // vector shapes, in a 100 x 100 box; drawn in any colour or fade
+  G.VEC = { triangle: ['Triangle', 'M50 0 100 100H0Z'], diamond: ['Diamond', 'M50 0 100 50 50 100 0 50Z'], star: ['Star', 'M50 0 61.8 35.3 100 35.3 69.1 57.1 80.9 92.7 50 70.9 19.1 92.7 30.9 57.1 0 35.3 38.2 35.3Z'], heart: ['Heart', 'M50 95C18 70 0 52 0 29 0 12 12 3 26 3c10 0 19 6 24 15C55 9 64 3 74 3c14 0 26 9 26 26 0 23-18 41-50 66Z'],
+    cross: ['Cross', 'M38 0H62V28H92V50H62V100H38V50H8V28H38Z'], arrow: ['Arrow', 'M0 32H60V8L100 50 60 92V68H0Z'], chevron: ['Chevron', 'M0 0H70L100 50 70 100H0L30 50Z'], hexagon: ['Hexagon', 'M25 0H75L100 50 75 100H25L0 50Z'], bubble: ['Speech bubble', 'M10 0H90Q100 0 100 12V62Q100 74 90 74H46L22 100V74H10Q0 74 0 62V12Q0 0 10 0Z'],
+    ribbon: ['Ribbon', 'M0 0H100L90 50 100 100H0L10 50Z'], wave: ['Wave', 'M0 40C20 5 35 5 50 30S80 60 100 22V100H0Z'], ring: ['Ring', 'M50 0A50 50 0 1 1 49.9 0ZM50 12A38 38 0 1 0 50.1 12Z'], frame: ['Frame', 'M0 0H100V100H0ZM4 6V94H96V6Z'] };
+  const mask = (u, fit) => { const s = `url("${u}") center / ${fit} no-repeat`; return { mask: s, webkitMask: s }; };
   G.fields = g => (g.layers || []).filter(L => L.field && !L.hide && ['text', 'ticker', 'img'].includes(L.t));
   G.src = s => !s ? '' : /^(\/|gfx\/)/.test(s) ? s : APP.media(s);
 
@@ -44,12 +49,16 @@
       e.appendChild(s);
     } else if (L.t === 'box') {
       const a = G.color(L.fill || 'main'), b = L.fill2 ? G.color(L.fill2) : '';
+      const vec = G.VEC[L.shape];
+      if (vec) { const i = document.createElement('div'); Object.assign(i.style, { width: '100%', height: '100%', background: b ? `linear-gradient(${num(L.angle, 90)}deg, ${a}, ${b})` : a }, mask('data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><path fill-rule="evenodd" d="${vec[1]}"/></svg>`), '100% 100%')); e.appendChild(i); st({ filter: L.shadow ? 'drop-shadow(0 10px 30px rgba(0,0,0,.5))' : '' }); return e; }
       st({ background: b ? `linear-gradient(${num(L.angle, 90)}deg, ${a}, ${b})` : a, borderRadius: L.shape === 'ellipse' ? '50%' : L.shape === 'pill' ? '9999px' : num(L.radius, 0) + 'px', transform: L.shape === 'slant' ? 'skewX(-14deg)' : '', border: num(L.bw, 0) ? `${num(L.bw, 0)}px solid ${G.color(L.bcolor || '#ffffff')}` : '0', boxShadow: L.shadow ? '0 14px 44px rgba(0,0,0,.45)' : 'none', backdropFilter: num(L.blur, 0) ? `blur(${num(L.blur, 0)}px)` : '' });
     } else {
       const src = L.field && val ? val : L.src, m = document.createElement(L.t === 'video' ? 'video' : 'img');
       if (L.t === 'video') { m.muted = true; m.autoplay = true; m.loop = true; m.playsInline = true; }
       Object.assign(m.style, { width: '100%', height: '100%', objectFit: L.fit || 'contain', borderRadius: num(L.radius, 0) + 'px', display: 'block' }); m.onerror = () => { m.style.visibility = 'hidden'; };
       if (src && src !== '-') m.src = src === 'logo' ? G.logo() : G.src(src); else m.style.visibility = 'hidden';
+      // one colour for all of it: a logo or an icon (its shape is what is not see-through)
+      if (L.t === 'img' && L.tint && m.src) { const i = document.createElement('div'); Object.assign(i.style, { width: '100%', height: '100%', background: G.color(L.tint) }, mask(m.src, L.fit === 'cover' ? 'cover' : L.fit === 'fill' ? '100% 100%' : 'contain')); st({ filter: L.shadow ? 'drop-shadow(0 10px 30px rgba(0,0,0,.5))' : '' }); e.appendChild(i); return e; }
       st({ filter: L.shadow ? 'drop-shadow(0 10px 30px rgba(0,0,0,.5))' : '' }); e.appendChild(m);
     }
     return e;

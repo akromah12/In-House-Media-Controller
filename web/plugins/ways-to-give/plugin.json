@@ -6,6 +6,8 @@
     { "k": "text", "label": "How to give, one on each line", "type": "area", "rows": 6, "def": "", "hint": "With a : the part before it is shown small, for example   BSB: 000 000   or   Account: 12345678" },
     { "k": "link", "label": "What the QR code opens", "def": "", "hint": "The web address of your giving page. Scan it with your own phone before the service. Leave it empty for no code." },
     { "k": "scan", "label": "Words under the code", "def": "Scan to give" },
-    { "k": "verse", "label": "Words at the bottom", "def": "God loves a cheerful giver.  2 Corinthians 9:7" }
+    { "k": "verse", "label": "Words at the bottom", "def": "God loves a cheerful giver.  2 Corinthians 9:7" },
+    { "k": "bg", "label": "Background picture", "type": "image", "def": "" },
+    { "k": "pic", "label": "Picture, logo or vector (bottom right)", "type": "image", "def": "" }
   ]
 }

@@ -6,6 +6,8 @@
     { "k": "list", "label": "Requests, one on each line", "type": "area", "rows": 9, "def": "", "hint": "A name, then : and the request:   The Owusu family: comfort in their loss. Ask people first: on the stream everyone can read it." },
     { "k": "per", "label": "How many at a time", "type": "select", "def": "5", "options": [["3", "3 (big)"], ["5", "5"], ["7", "7 (small)"]] },
     { "k": "secs", "label": "Seconds for each page", "type": "number", "def": "12" },
-    { "k": "verse", "label": "Words at the bottom", "def": "Pray for one another.  James 5:16" }
+    { "k": "verse", "label": "Words at the bottom", "def": "Pray for one another.  James 5:16" },
+    { "k": "bg", "label": "Background picture", "type": "image", "def": "" },
+    { "k": "pic", "label": "Picture, logo or vector (top right)", "type": "image", "def": "" }
   ]
 }

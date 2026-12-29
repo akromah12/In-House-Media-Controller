@@ -5,6 +5,8 @@
     { "k": "title", "label": "Title", "def": "Happy birthday!" },
     { "k": "list", "label": "Everyone's birthdays, one on each line", "type": "area", "rows": 10, "def": "", "hint": "A name, a comma, then the day and month: Ama Mensah, 4 Jan   or   Ama Mensah, 4/1 (day first). A year is not shown." },
     { "k": "span", "label": "Show", "type": "select", "def": "week", "options": [["week", "This week, Sunday to Saturday"], ["next", "Today and the next 6 days"], ["last", "The last 7 days"], ["month", "This month"]] },
-    { "k": "verse", "label": "Words at the bottom", "def": "The Lord bless you and keep you.  Numbers 6:24" }
+    { "k": "verse", "label": "Words at the bottom", "def": "The Lord bless you and keep you.  Numbers 6:24" },
+    { "k": "bg", "label": "Background picture", "type": "image", "def": "" },
+    { "k": "pic", "label": "Picture, logo or vector (top right)", "type": "image", "def": "" }
   ]
 }

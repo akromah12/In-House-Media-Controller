@@ -692,3 +692,4 @@ body:has(#t-design.on) .ovbar { display: none; }
 .pgpan iframe { color-scheme: light; width: 100%; border: 0; border-radius: 10px; }
 .bklist { max-height: 300px; overflow-y: auto; } .bkrow { display: flex; align-items: center; gap: 11px; padding: 7px 2px; border-bottom: 1px solid var(--ih-line); } .bkrow b, .bkrow small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .bkrow b { font-size: 13.5px; } .bkrow small { font-size: 12px; color: var(--bs-secondary-color); }
 @media (max-width: 1250px) { .stg { grid-template-columns: 1fr; } }
+.dgcanvas.drop { box-shadow: 0 0 0 4px var(--ih-accent); } .pfimg { width: 54px; height: 32px; object-fit: contain; border-radius: 5px; background: #59636e; flex: 0 0 54px; }

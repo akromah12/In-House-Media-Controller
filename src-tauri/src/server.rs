@@ -62,7 +62,7 @@ fn mix_id(s: &str) -> String { s.chars().filter(|c| c.is_ascii_alphanumeric()).t
 fn now_ms() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0) }
 
 const VIDEO: &[&str] = &["mp4", "m4v", "mov", "webm"];
-const IMAGE: &[&str] = &["png", "jpg", "jpeg", "webp", "gif"];
+const IMAGE: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "svg"];
 const AUDIO: &[&str] = &["mp3", "m4a", "wav", "ogg", "aac", "flac"];
 
 pub fn start(ctx: Arc<Ctx>) -> std::io::Result<()> {
@@ -326,6 +326,7 @@ fn route(req: &Req, r: &mut BufReader<TcpStream>, o: &mut Out, ctx: &Ctx) -> std
         "/__media" => { let v = media_list(&ctx.media); o.json(&v) }
         "/__media/open" if post => { let s = req.q("sub"); open_folder(&if MEDIA_DIRS.contains(&s.as_str()) { ctx.media.join(&s) } else { ctx.media.clone() }); o.json(&json!({ "ok": true })) }
         "/__media/add" if post => { let v = media_add(&ctx.media, &req.q("to")); o.json(&v) }
+        "/__media/put" if post => { let v = media_put(&ctx.media, &req.q("to"), &req.q("name"), r, req.len); o.json(&v) }
         "/__media/delete" if post => { let v = media_delete(&ctx.media, &req.q("name")); o.json(&v) }
         "/__media/level" if post => { let v = media_level(&ctx.media, &req.q("name")); o.json(&v) }
         // plug-ins (plugins.rs)
@@ -535,6 +536,8 @@ fn stream_file(req: &Req, o: &mut Out, fp: &Path) -> std::io::Result<()> {
     let count = end - start + 1;
     let mut h = format!("HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nCache-Control: no-cache\r\nConnection: close\r\n",
         if partial { "206 Partial Content" } else { "200 OK" }, ctype(fp), count);
+    // a vector picture can hold scripts: opened by itself it may not run any (inside a page, as a picture, it never can)
+    if ext_of(fp) == "svg" { h.push_str("Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:\r\nX-Content-Type-Options: nosniff\r\n"); }
     if partial { h.push_str(&format!("Content-Range: bytes {}-{}/{}\r\n", start, end, len)); }
     h.push_str("\r\n");
     o.s.write_all(h.as_bytes())?;
@@ -610,6 +613,20 @@ fn media_add(dir: &Path, to: &str) -> Value {
         if fs::copy(&p, &q).is_ok() { added.push(format!("{}/{}", sub, q.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default())); }
     }
     json!({ "ok": true, "added": added })
+}
+/// a picture or video dropped or pasted in a page (Design, a plug-in): into Hall Media
+fn media_put(dir: &Path, to: &str, name: &str, r: &mut BufReader<TcpStream>, len: u64) -> Value {
+    let p = Path::new(name); let e = ext_of(p);
+    let sub = if IMAGE.contains(&e.as_str()) { if to == "Logos" { "Logos" } else { "Photos" } } else if VIDEO.contains(&e.as_str()) { "Videos" } else { return json!({ "error": "Only pictures (PNG, JPG, WebP, GIF, SVG) and videos (MP4, MOV, WebM)." }) };
+    if len == 0 || len > 1 << 30 { return json!({ "error": "The file is too big." }); }
+    let stem: String = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default().chars().filter(|c| c.is_alphanumeric() || " -_()".contains(*c)).take(80).collect();
+    let stem = if stem.trim().is_empty() { "Picture".to_string() } else { stem.trim().to_string() };
+    let d = dir.join(sub); let _ = fs::create_dir_all(&d);
+    let mut q = d.join(format!("{}.{}", stem, e)); let mut n = 2;
+    while q.exists() { q = d.join(format!("{} ({}).{}", stem, n, e)); n += 1; }
+    let ok = fs::File::create(&q).and_then(|mut f| std::io::copy(&mut r.take(len), &mut f)).map(|k| k == len).unwrap_or(false);
+    if !ok { let _ = fs::remove_file(&q); return json!({ "error": "The file could not be saved." }); }
+    json!({ "ok": true, "added": [format!("{}/{}", sub, q.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default())] })
 }
 /// Record (the Record page): the recording is sent here a few seconds at a time while it records, and each piece is
 /// added to its file in Hall Media âº Recordings, so a long recording is never held in memory and what was recorded
