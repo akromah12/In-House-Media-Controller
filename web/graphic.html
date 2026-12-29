@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Graphic</title>
+<!-- One of the operator's own graphics (Design page): ?id=GRAPHIC&f={"layer id":"words"}&end=ms (a countdown's end). It follows changes made on the Design page. -->
+<link rel="stylesheet" href="gfx/overlays/shared/brand.css">
+<style>html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent !important; } #g { position: absolute; inset: 0; } </style></head>
+<body><div id="g"></div>
+<script src="common.js"></script><script src="gfxdraw.js"></script>
+<script>
+(async function () {
+  const Q = new URLSearchParams(location.search); let d = null, key = '', fields = {}; try { fields = JSON.parse(Q.get('f') || '{}'); } catch (e) {}
+  // the way out: output.js calls it, like the church's graphics, and waits as long as it says
+  window.BRAND = { out: () => d ? d.out() : 0 };
+  await APP.ready;
+  const ff = getComputedStyle(document.body).fontFamily; if (ff) document.documentElement.style.setProperty('--gx-font', ff);
+  if (document.fonts && document.fonts.ready) await document.fonts.ready;
+  APP.onState(s => {
+    const g = (s.settings.mygfx || []).find(x => x.id === Q.get('id')), k = JSON.stringify([g, s.settings.church]); if (k === key) return;
+    const first = !key; key = k; d = g ? GFXD.draw(document.getElementById('g'), g, { fields, play: first, end: +Q.get('end') || 0 }) : null; if (!g) document.getElementById('g').innerHTML = '';
+  });
+})();
+</script></body></html>

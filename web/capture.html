@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Window to camera</title>
+<!-- A window or browser tab as a camera (Cameras, "A window or browser tab"): this small window asks which one and sends it (pump.js) -->
+<style>body { margin: 0; background: #14191f; color: #eef2f6; font: 14px/1.4 "Segoe UI", system-ui, sans-serif; padding: 16px; } h1 { font-size: 17px; margin: 0 0 4px; } p { color: #9aa7b5; margin: 6px 0 12px; } video { width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 8px; object-fit: contain; } button { font: inherit; font-weight: 600; color: #fff; background: #2f7fe6; border: 0; border-radius: 8px; padding: 10px 16px; margin-right: 8px; } button.b { background: #2a333e; }</style></head>
+<body><h1 id="n"></h1><p id="t">Press the button and pick the window. Then leave this window open (you can put it behind the others).</p><video id="v" muted playsinline autoplay></video><p><button id="go">Pick the window</button><button id="x" class="b" hidden>Stop</button></p>
+<script src="pump.js"></script><script>
+const Q = new URLSearchParams(location.search), $ = s => document.querySelector(s), id = Q.get('id') || ''; $('#n').textContent = Q.get('name') || 'Window'; let st = null, p = null;
+function stop(t) { if (p) p.close(); if (st) st.getTracks().forEach(x => x.stop()); p = st = null; $('#v').srcObject = null; $('#x').hidden = true; $('#go').textContent = 'Pick the window'; if (t) $('#t').textContent = t; }
+$('#go').onclick = async () => { let n; try { n = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30 }, width: { max: 1920 }, height: { max: 1080 } }, audio: true }); } catch (e) { if (!st) $('#t').textContent = e.name === 'NotAllowedError' ? 'Nothing was picked. (On a Mac: allow Screen Recording for this app in System Settings, Privacy & Security.)' : 'It could not start: ' + e.message; return; }
+  stop(); st = n; p = PUMP(id, st); $('#v').srcObject = st; $('#x').hidden = false; $('#go').textContent = 'Pick another'; $('#t').textContent = 'It is a camera in the app now. Leave this window open (you can put it behind the others).'; st.getVideoTracks()[0].addEventListener('ended', () => { if (st === n) stop('That window was closed. Pick another one.'); }); };
+$('#x').onclick = () => stop('Stopped.');
+</script></body></html>

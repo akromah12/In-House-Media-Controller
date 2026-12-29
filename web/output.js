@@ -6,7 +6,10 @@
   const VIEW = Q.get('view') || 'program';            // program | preview
   const SCREEN = Q.get('screen') || '1';              // which hall screen this is (1 = the main one; Screens tab)
   // a cue sent to other screens only leaves this one on what it showed (state.held, common.js)
-  function viewOf(s) { const h = VIEW === 'program' && s.held && s.held[SCREEN]; return h ? Object.assign({}, s, { program: h }) : s; }
+  const MIX = Q.get('mix') || '';                    // a picture of its own: Live, or another mix (mixes.js); '' = the hall
+  const mixAt = s => MIX && APP.mixOf(s, MIX);
+  function viewOf(s) { if (VIEW === 'program' && mixAt(s)) return Object.assign({}, s, { program: APP.mixProgram(s, MIX) }); const h = VIEW === 'program' && s.held && s.held[SCREEN]; return h ? Object.assign({}, s, { program: h }) : s; }
+  APP.songNow = s => VIEW === 'program' ? APP.songOf(s, viewOf(s).program) : s.live;      // the song line this picture shows (hymn-feed.js)
   const SMALL = Q.has('small');                       // inside the Control window: no sound
   const FEED = Q.has('feed');                       // the Program feed (Stream / Record): it records itself, with its sound
   document.body.classList.toggle('small', SMALL);
@@ -68,13 +71,24 @@
     let anim = false;
     const inStage = n.parentElement && (n.parentElement.id === 'main' || n.parentElement.id === 'bg');
     if (inStage && TR.k === 'cut') { if (n.tagName === 'VIDEO') try { n.pause(); } catch (e) {} n.remove(); return; }
-    if (!inStage || TR.k === 'fade' || TR.k === 'dip') {     try { const w = n.contentWindow; if (w && w.BRAND && w.BRAND.out) { w.BRAND.out(); anim = true; } } catch (e) {}
+    if (!inStage || TR.k === 'fade' || TR.k === 'dip') {     try { const w = n.contentWindow; if (w && w.BRAND && w.BRAND.out) { const r = w.BRAND.out(); anim = typeof r === 'number' ? r : true; } } catch (e) {}
     }    if (n.tagName === 'VIDEO') setTimeout(() => { try { n.pause(); } catch (e) {} }, 700);
     // a slide stays until the next one has faded in over it (no dip to the background between slides)
-    const late = anim ? 450 : inStage && TR.k !== 'fade' ? 0 : n.classList.contains('slide') ? 350 : 0;
+    const late = typeof anim === 'number' ? anim : anim ? 450 : inStage && TR.k !== 'fade' ? 0 : n.classList.contains('slide') ? 350 : 0;
     setTimeout(() => n.classList.add('fading'), late);
     setTimeout(() => n.remove(), late + (inStage ? Math.max(800, TR.ms + 200) : 800));
   }
+  // a plug-in or a web page: shut in, so it cannot reach the app (plugins.rs; docs/PLUGINS.md)
+  const boxed = (m, s) => {
+    const f = document.createElement('iframe'); f.setAttribute('scrolling', 'no'); f.allow = 'autoplay';
+    if ((m.type || m.kind) === 'web') { f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms'); f.referrerPolicy = 'no-referrer'; f.src = APP.webOk(m.url) ? m.url : 'about:blank'; if (+m.zoom && +m.zoom !== 100) { const z = +m.zoom / 100; Object.assign(f.style, { width: 1920 / z + 'px', height: 1080 / z + 'px', transform: `scale(${z})`, transformOrigin: '0 0' }); } }
+    else { f.setAttribute('sandbox', 'allow-scripts'); f.dataset.plug = '1'; f.src = '/__plugin/' + encodeURIComponent(m.plug) + '/' + (m.page || 'index.html') + '?' + new URLSearchParams({ f: JSON.stringify(m.fields || {}), c: JSON.stringify(plugLook()) }); f.onload = () => { f.dataset.ready = '1'; f.contentWindow.postMessage(plugMsg(APP.state), '*'); }; }
+    return f;
+  };
+  const plugLook = () => { const c = APP.church(); return { main: c.main || c.def.main, hi: c.hi || c.def.hi, dark: c.dark || c.def.dark, name: c.name }; };
+  const plugMsg = s => ({ ih: 'state', now: APP.plugNow(viewOf(s)) });
+  let plugLast = '';
+  APP.onState(s => { const L = document.querySelectorAll('iframe[data-ready]'); if (!L.length) return; const g = plugMsg(s), j = JSON.stringify(g); if (j === plugLast) return; plugLast = j; L.forEach(f => { try { f.contentWindow.postMessage(g, '*'); } catch (e) {} }); });
   const frame = src => { const f = document.createElement('iframe'); f.src = src; f.setAttribute('scrolling', 'no'); return f; };
   // the graphics' own backgrounds are hidden so the hall background (picture, video, motion) shows behind the words
   const noOwnBg = f => {
@@ -92,7 +106,7 @@
   };
 
   // Audio › Mute: the app's sound to the hall (videos here; music is played by the Control window)
-  const hallMute = s => { if (FEED) return false; const m = (s.settings && s.settings.mute) || {}; return !!(m.all || m.video); };
+  const hallMute = s => { if (FEED) return false; if (Q.has('quiet')) return true; const m = (s.settings && s.settings.mute) || {}; return !!(m.all || m.video); };
   function bgEl(b) {
     if (b.kind === 'image') { const i = document.createElement('img'); i.src = b.src; return i; }
     if (b.kind === 'video') {
@@ -105,6 +119,8 @@
       return v;
     }
     if (b.kind === 'motion') return frame(APP.overlay(b.name));
+    // a camera behind the words (the look "lower third over the camera" of Live)
+    if (b.kind === 'cam') { const d = document.createElement('div'); d.style.background = '#000'; d.appendChild(APP.camEl((APP.state.settings.cams || []).find(c => c.id === b.id))); return d; }
     const d = document.createElement('div'); d.style.background = '#000'; return d;
   }
   function mainSrc(m, s) {
@@ -121,6 +137,7 @@
     if (F.right) foot.right = F.right;
     if (m.type === 'lyrics') return APP.overlay(lt ? 'LT - Hymn Lyrics' : 'FS - Hymn Lyrics', Object.assign(feed, foot));
     if (m.type === 'bible') return APP.overlay(lt ? 'LT - Bible Verse' : 'FS - Bible Verse', Object.assign(verse, F.left ? { event: F.left } : {}));
+    if (m.type === 'own') return 'graphic.html?' + new URLSearchParams(Object.assign({ id: m.own, f: JSON.stringify(m.fields || {}) }, m.end ? { end: m.end } : {}));      // the operator's own graphic (Design)
     if (m.type === 'announce') return APP.overlay('FS - Announcement', m.fields || {});
     if (m.type === 'screen') return APP.overlay(m.name, m.fields || {});            // Screens: Welcome, Countdown, Offering...
     return 'about:blank';
@@ -183,7 +200,8 @@
   // ---------- cameras (Cameras page): one opened stream per camera, shared by every layout on this screen.
   // Layouts: full (one camera), pip (the content, the camera in a corner), side (camera | content), two (2 cameras),
   // quad (a 2 x 2 multiview). A network screen (Screens › Add a screen) cannot open this computer's cameras.
-  const camStream = APP.camStream;
+  // the source of each camera (not its name, colours or crop: those change without opening it again)
+  function camKey(s, ids) { return ids.map(id => { const c = (s.settings.cams || []).find(x => x.id === id) || {}; return [c.id, c.dev, c.label, c.res, JSON.stringify(c.net || 0)].join('/'); }).join(','); }
   const LAYBOX = {
     full: [[0, 0, 1920, 1080]],
     two: [[20, 275, 930, 523], [970, 275, 930, 523]],
@@ -193,11 +211,9 @@
   function camBox(id, x, y, w, h, s, round) {
     const b = box(x, y, w, h); b.style.background = '#000';
     if (round) Object.assign(b.style, { borderRadius: '14px', boxShadow: '0 10px 40px rgba(0,0,0,.55)' });
-    const v = document.createElement('video'); v.muted = true; v.autoplay = true; v.playsInline = true;
-    Object.assign(v.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', objectFit: 'cover', transition: 'none' });
-    b.appendChild(v);
     const c = (s.settings.cams || []).find(x => x.id === id);
-    camStream(c).then(st => { v.srcObject = st; v.play().catch(() => {}); }).catch(() => {});
+    b.appendChild(APP.camEl(c));
+    if (c && c.look && c.look.key && c.look.key.on) Object.assign(b.style, { background: 'transparent', boxShadow: 'none', borderRadius: 0 });   // green screen: what is behind shows
     return b;
   }
   // the content shown with a camera (pip / side): the slide, or the words / graphic, drawn at 1920 x 1080 and scaled
@@ -206,7 +222,7 @@
     if (!w) return b;
     let n;
     if (w.type === 'slide') { n = document.createElement('img'); n.src = '/__slide/' + encodeURIComponent(w.deck) + '/' + encodeURIComponent(w.file); n.className = 'slide'; }
-    else n = frame(mainSrc(w, s));
+    else n = w.type === 'plug' || w.type === 'web' ? boxed(w, s) : frame(mainSrc(w, s));
     const k = bw / 1920;
     Object.assign(n.style, { position: 'absolute', left: '0', top: '0', width: '1920px', height: '1080px', transform: `scale(${k})`, transformOrigin: '0 0', opacity: 1 });
     b.appendChild(n);
@@ -232,20 +248,23 @@
     const s = viewOf(APP.state), P = s.program;
     trans(s);
     const b = (VIEW === 'preview' && s.preview.bg) || P.bg || { kind: 'black' };   // Preview: a background waiting to go out
-    L.bg.set([b.kind, b.src, b.name, b.loop, b.sound].join('|'), () => bgEl(b));
+    L.bg.set([b.kind, b.src, b.name, b.loop, b.sound].concat(b.kind === 'cam' ? camKey(s, [b.id]) : []).join('|'), () => bgEl(b));
     vsync(s);
     // mute / unmute what is already playing (a looping background video with sound has no player state)
     const hm = hallMute(s);
     document.querySelectorAll('#bg video').forEach(v => { if (hm) v.muted = true; else if (v.dataset.snd === '1' && !SMALL && VIEW === 'program' && !(s.vplay && s.vplay.src === b.src)) v.muted = false; });
 
     let m = VIEW === 'preview' ? s.preview.main : P.main;
-    const follow = !!(m && m.type === 'bible' && m.follow);
-    bibleWatch(follow);
+    const follow = !!(m && m.type === 'bible' && m.follow), inCam = !!(m && m.type === 'cam' && m.with && m.with.type === 'bible' && m.with.follow);
+    bibleWatch(follow || inCam);
+    if (inCam && verse) m = Object.assign({}, m, { with: Object.assign({}, m.with, { ref: verse.ref, text: verse.text, version: verse.version }) });
     if (follow) m = verse ? Object.assign({}, m, { ref: verse.ref, text: verse.text, version: verse.version }) : null;
     // a slide: just its picture (key: deck + slide, so the next slide fades in over this one)
-    const key = !m ? null : m.type === 'slide' ? 'slide|' + m.deck + '|' + m.file : m.type === 'cam' ? 'cam|' + JSON.stringify(m) + JSON.stringify(s.settings.cams || []) : JSON.stringify(m) + '|' + s.settings.lyrics + '|' + s.settings.ld + '|' + s.settings.ownBg + '|' + JSON.stringify(s.settings.foot || {}) + '|' + (m.type === 'lyrics' || m.type === 'bible' ? DESIGNS.get(s, m.type + '-' + (m.layout === 'lt' ? 'lt' : 'fs')).on : '') + '|' + JSON.stringify(s.settings.church || {});
+    const mj = m && JSON.stringify(m, (k, v) => k === 'ly' ? undefined : v);      // (ly = its own place in the song: not another graphic)
+    const key = !m ? null : m.type === 'slide' ? 'slide|' + m.deck + '|' + m.file : m.type === 'cam' ? 'cam|' + mj + camKey(s, m.cams || []) : mj + '|' + s.settings.lyrics + '|' + s.settings.ld + '|' + s.settings.ownBg + '|' + JSON.stringify(s.settings.foot || {}) + '|' + (m.type === 'lyrics' || m.type === 'bible' ? DESIGNS.get(s, m.type + '-' + (m.layout === 'lt' ? 'lt' : 'fs')).on : '') + '|' + JSON.stringify(s.settings.church || {});
     L.main.set(key, () => {
       if (m.type === 'cam') return camEl(m, s);
+      if (m.type === 'plug' || m.type === 'web') return boxed(m, s);
       if (m.type !== 'slide') return frame(mainSrc(m, s));
       const i = document.createElement('img'); i.className = 'slide'; i.src = '/__slide/' + encodeURIComponent(m.deck) + '/' + encodeURIComponent(m.file); return i;
     });
@@ -259,6 +278,8 @@
   }
   // one overlay: a lower third, the ticker, the logo bug (the church's, or the operator's picture), the spinning logo
   function ovEl(o) {
+    if (o.kind === 'lt' && o.lt.kind === 'own') return frame('graphic.html?' + new URLSearchParams({ id: o.lt.own, f: JSON.stringify(o.lt.fields || {}) }));
+    if (o.kind === 'lt' && (o.lt.kind === 'plug' || o.lt.kind === 'web')) return boxed(o.lt, APP.state);
     if (o.kind === 'lt') return frame(APP.overlay(LT[o.lt.kind] || 'LT - Custom', o.lt.fields || {}));
     if (o.kind === 'ticker') return frame(APP.overlay('LT - Ticker', { label: o.label || '-', items: o.items || '', speed: o.speed || 'normal' }));
     if (o.kind === 'spin') return frame(APP.overlay('LOGO - Spin Loop'));
@@ -278,7 +299,8 @@
     lastFx = fx ? fx.id : 0;
     // Try (Logos › Stingers) plays on the Preview monitor only (fx.view)
     const want = (fx && fx.view) || 'program';
-    const mine = !(fx && fx.to) || fx.to.includes(SCREEN);   // a stinger only on the screens the cue went to
+    // a stinger / opener for the hall only, or for Live only (In House / Live / Both); another mix only gets those of Both
+    const mine = (!(fx && fx.to) || fx.to.includes(SCREEN)) && (!fx || !fx.dest || fx.dest === 'both' || (fx.dest === 'live' ? MIX === APP.LIVE : !MIX));   // a stinger only on the screens the cue went to
     if (!fresh || !mine && VIEW === 'program' || VIEW !== want && !(want === 'program' && Q.has('fx'))) return draw();
     if (fx.kind === 'stinger') return stinger(fx.n || (s.settings.st && s.settings.st.pick) || 1, draw);
     draw();
@@ -293,7 +315,23 @@
   // (Settings › Program output), records itself: the picture and its own sound (the videos, and the music, played
   // here too but not out loud). Each stream / recording the app runs gets the pieces (stream.rs feed_jobs; ffmpeg
   // adds the sound input). Recording itself needs no window capture, so it works on every computer.
+  // remote guests that the hall should hear (Guests, "Play in the hall"): on the main hall screen, once
+  if (VIEW === 'program' && !SMALL && !FEED && !MIX && SCREEN === '1') {
+    const on = {}; let gx = null;
+    APP.onState(s => {
+      const L = (s.settings.cams || []).filter(c => c.net && c.net.guest && c.hall && !(s.settings.mute || {}).all);
+      Object.keys(on).forEach(id => { if (!L.some(c => c.id === id)) { on[id].close(); delete on[id]; } });
+      L.forEach(c => { if (!on[c.id]) { gx = gx || new AudioContext({ sampleRate: 48000 }); gx.resume().catch(() => {}); const n = APP.netSound(gx, c.id), g = gx.createGain(); n.node.connect(g); g.connect(gx.destination); on[c.id] = { g, close() { n.close(); g.disconnect(); } }; } on[c.id].g.gain.value = Math.max(0, Math.min(2, c.hallVol == null ? 1 : +c.hallVol / 100)); });
+    });
+  }
   if (FEED) {
+    // the sound for the virtual camera: Master, played on a sound output (a virtual cable that Zoom takes as its microphone)
+    const va = new Audio(); let vk = '';
+    const vsnd = async s => {
+      const v = s.settings.vcam || {}, k = v.on && (v.mix || '') === MIX && v.snd ? v.snd : ''; if (k === vk) return; vk = k; va.pause(); va.srcObject = null; if (!k) return;
+      try { const { ctx, out } = APP.audioBus(); const d = ctx.createMediaStreamDestination(); out.connect(d); va.srcObject = d.stream; const o = (await navigator.mediaDevices.enumerateDevices()).find(x => x.kind === 'audiooutput' && x.label === k); if (!o) throw new Error('no ' + k); await va.setSinkId(o.deviceId); await va.play(); } catch (e) { console.error(e); vk = ''; setTimeout(() => vsnd(APP.state), 10000); }
+    };
+    APP.onState(vsnd);
     // ---------- Master (Audio page): everything that goes live passes through here, like the master fader of vMix / OBS.
     // The videos and music (the Program's own sound, with its own fader) and every Audio input set "to Master" (the
     // mixer's feed, mics, instruments...), each with its fader, mute and delay, into master (fader, mute), then a limiter.
@@ -309,6 +347,10 @@
       const o = ins[inp.id] = { key };
       try {
         const { ctx, master } = APP.audioBus();
+        // the sound of a network camera (NDI, RTSP...): from the app, not a device
+        if (String(inp.dev || '').startsWith('net:')) {
+          o.net = APP.netSound(ctx, inp.dev.slice(4)); o.src = o.net.node; strip(o, ctx, master); o.src.connect(o.delay); return o;
+        }
         // this window has its own device ids: the input is found by its name
         let devs = await navigator.mediaDevices.enumerateDevices();
         // by its name; "Default - X" and "X" are the same input
@@ -327,32 +369,75 @@
         const st = await Promise.race([navigator.mediaDevices.getUserMedia({ audio: a, video: false }), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 8000))]);
         if (ins[inp.id] !== o) { st.getTracks().forEach(t => t.stop()); return; }
         o.stream = st; o.src = ctx.createMediaStreamSource(st);
-        o.delay = ctx.createDelay(1); o.gain = ctx.createGain(); o.gain.gain.value = 0;
-        o.an = ctx.createAnalyser(); o.an.fftSize = 2048;
+        strip(o, ctx, master);
         const n = (st.getAudioTracks()[0].getSettings() || {}).channelCount || o.src.channelCount || 2;
         if (inp.ch && inp.ch <= n) {
           // one channel of a multi-channel interface: to both sides
           o.split = ctx.createChannelSplitter(n); o.mono = ctx.createGain(); o.mono.channelCount = 1; o.mono.channelCountMode = 'explicit';
           o.src.connect(o.split); o.split.connect(o.mono, inp.ch - 1); o.mono.connect(o.delay);
         } else o.src.connect(o.delay);
-        o.delay.connect(o.gain); o.gain.connect(master); o.gain.connect(o.an);
         st.getAudioTracks().forEach(t => t.onended = () => { o.err = 'ended'; });
       } catch (e) { o.err = (e && (e.name === 'Error' ? e.message : e.name)) || 'error'; }
       return o;
     }
+    // a channel strip, like a mixer's: delay > low cut > 3-band EQ > noise gate > compressor > fader > Master
+    function strip(o, ctx, master) {
+      const bq = (type, f, q) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; if (q) n.Q.value = q; return n; };
+      o.delay = ctx.createDelay(1); o.lc = bq('highpass', 10, .7); o.lo = bq('lowshelf', 160); o.mid = bq('peaking', 1800, .8); o.hi = bq('highshelf', 6000);
+      o.gate = ctx.createGain(); o.pre = ctx.createAnalyser(); o.pre.fftSize = 1024; o.comp = ctx.createDynamicsCompressor(); o.make = ctx.createGain();
+      o.gain = ctx.createGain(); o.gain.gain.value = 0; o.an = ctx.createAnalyser(); o.an.fftSize = 2048;
+      [o.delay, o.lc, o.lo, o.mid, o.hi, o.gate, o.comp, o.make, o.gain].reduce((a, b) => { a.connect(b); return b; });
+      o.hi.connect(o.pre); o.gain.connect(master); o.gain.connect(o.an); o.open = 1; o.hold = 0;
+    }
+    function stripSet(o, i) {
+      const E = i.eq || {}, set = (p, v) => { try { p.setTargetAtTime(v, p.__c || APP.audioBus().ctx.currentTime, .03); } catch (e) { p.value = v; } };
+      set(o.lc.frequency, i.lowcut ? Math.max(20, Math.min(400, +i.lowcut)) : 10); set(o.lo.gain, +E.lo || 0); set(o.mid.gain, +E.mid || 0); set(o.hi.gain, +E.hi || 0);
+      // the compressor adds its own make-up gain, so with it off it is made to do nothing (ratio 1)
+      const c = Math.max(0, Math.min(100, +i.comp || 0)) / 100;
+      set(o.comp.threshold, c ? -14 - 22 * c : 0); set(o.comp.ratio, c ? 1.5 + 4.5 * c : 1); set(o.comp.knee, c ? 12 : 0); o.comp.attack.value = .008; o.comp.release.value = .18;
+      set(o.make.gain, 1);
+    }
+    const rmsDb = an => { const b = new Float32Array(an.fftSize); an.getFloatTimeDomainData(b); let e = 0; for (const v of b) e += v * v; return e ? 10 * Math.log10(e / b.length) : -100; };
+    // 50 times a second: each noise gate, and the music and videos down while someone speaks (an input set to Voice)
+    let duck = 1, duckTill = 0;
+    setInterval(() => {
+      const A = (APP.state.settings.audio) || {}, M = A.master || {}, t = Date.now(); let talk = false;
+      (A.inputs || []).forEach(i => {
+        const o = ins[i.id]; if (!o || !o.pre || o.err) return;
+        const db = rmsDb(o.pre), g = i.gate == null || i.gate === '' || +i.gate <= -80 ? null : +i.gate;
+        if (g == null || db > g) o.hold = t + 250;
+        const open = g == null || t < o.hold ? 1 : 0;
+        if (open !== o.open) { o.open = open; o.gate.gain.setTargetAtTime(open ? 1 : .02, o.gate.context.currentTime, open ? .004 : .08); }
+        if (i.voice && !i.mute && open && db > -42) talk = true;
+      });
+      if (talk) duckTill = t + 900;
+      const want = +M.duck && t < duckTill ? Math.pow(10, -Math.abs(+M.duck) / 20) : 1;
+      if (want !== duck) { duck = want; masterSync(APP.state); }
+    }, 20);
+    // loudness (LUFS, the last 3 seconds; ITU-R BS.1770 weighting): YouTube plays at about -14
+    let lufs = null; const ld = [];
+    setTimeout(() => {
+      const { ctx, out } = APP.audioBus(), a = ctx.createBiquadFilter(), b = ctx.createBiquadFilter(), sp = ctx.createChannelSplitter(2), an = [0, 1].map(() => { const x = ctx.createAnalyser(); x.fftSize = 8192; return x; });
+      a.type = 'highshelf'; a.frequency.value = 1500; a.gain.value = 4; b.type = 'highpass'; b.frequency.value = 38; b.Q.value = .5;
+      const st = ctx.createGain(); st.channelCount = 2; st.channelCountMode = 'explicit';
+      out.connect(st); st.connect(a); a.connect(b); b.connect(sp); an.forEach((x, i) => sp.connect(x, i));
+      setInterval(() => { const e = an.reduce((q, x) => q + Math.pow(10, rmsDb(x) / 10), 0); ld.push(e); if (ld.length > 18) ld.shift(); const m = ld.reduce((p, q) => p + q, 0) / ld.length; lufs = m > 1e-7 ? Math.round((-0.691 + 10 * Math.log10(m)) * 10) / 10 : null; }, 170);
+    }, 500);
     function inClose(id) {
       const o = ins[id]; if (!o) return;
-      try { if (o.gain) o.gain.disconnect(); if (o.src) o.src.disconnect(); if (o.stream) o.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+      try { if (o.gain) o.gain.disconnect(); if (o.src) o.src.disconnect(); if (o.stream) o.stream.getTracks().forEach(t => t.stop()); if (o.net) o.net.close(); } catch (e) {}
       delete ins[id];
     }
     function masterSync(s) {
       const A = (s.settings && s.settings.audio) || {}, M = A.master || {}, bus = APP.audioBus();
-      setG(bus.master, M.mute ? 0 : gainOf(M.vol == null ? 0 : M.vol));
-      setG(bus.prog, M.progMute ? 0 : gainOf(M.prog == null ? 0 : M.prog));
+      // "Starting soon" and the like on this picture: the microphones are off (sound = music), or everything (off), unless said otherwise
+      const st = MIX ? APP.mixSt(s, MIX) : {}, hs = st.hold ? st.hold.sound || 'music' : 'all';
+      setG(bus.master, M.mute || hs === 'off' ? 0 : gainOf(M.vol == null ? 0 : M.vol));
+      setG(bus.prog, M.progMute ? 0 : gainOf(M.prog == null ? 0 : M.prog) * duck);
       const on = (A.inputs || []).filter(i => i.bus);
       on.forEach(async i => {
         const o = await inOpen(i); if (!o || !o.gain) return;
-        setG(o.gain, i.mute ? 0 : gainOf(i.vol == null ? 0 : i.vol));
+        stripSet(o, i); setG(o.gain, i.mute || hs === 'music' ? 0 : gainOf(i.vol == null ? 0 : i.vol));
         try { o.delay.delayTime.value = Math.max(0, Math.min(1000, +i.delay || 0)) / 1000; } catch (e) {}
       });
       Object.keys(ins).forEach(id => { if (!on.find(i => i.id === id)) inClose(id); });
@@ -362,7 +447,7 @@
     setInterval(() => { Object.keys(ins).forEach(id => { if (ins[id].err) inClose(id); }); masterSync(APP.state); }, 10000);
     const anDb = an => { if (!an) return null; const b = new Float32Array(an.fftSize); an.getFloatTimeDomainData(b); let e = 0; for (const v of b) e += v * v; const r = Math.sqrt(e / b.length); return r > 0 ? Math.max(-100, Math.round(20 * Math.log10(r))) : -100; };
     // the levels, for the Audio page's meters and the "no sound" warning (the Control window is another browser: by the app)
-    window.__levels = () => ({ db: APP.levelNow(), prog: APP.levelProg(), ins: Object.fromEntries(Object.entries(ins).map(([id, o]) => [id, o.err ? { err: o.err } : { db: anDb(o.an) }])) });
+    window.__levels = () => ({ lufs, duck: duck < 1, db: APP.levelNow(), prog: APP.levelProg(), ins: Object.fromEntries(Object.entries(ins).map(([id, o]) => [id, o.err ? { err: o.err } : { db: anDb(o.an), gate: o.open === 0 }])) });
     // the music, as the Control window plays it (state.music), into the feed only
     const au = new Audio(); au.preload = 'auto';
     let mFade = 0;
@@ -388,20 +473,22 @@
     const tick = document.createElement('div');
     tick.style.cssText = 'position:fixed;right:0;bottom:0;width:2px;height:2px;z-index:2147483647;pointer-events:none;background:#000';
     document.body.appendChild(tick);
-    let tk = 0; setInterval(() => { tk ^= 1; tick.style.background = tk ? '#010101' : '#000'; }, 33);
+    let tk = 0; setInterval(() => { tk ^= 1; tick.style.background = tk ? '#010101' : '#000'; }, 16);
     // this page, recorded by itself
     const PQ = { '2160': [3840, 2160], '1080': [1920, 1080], '720': [1280, 720] };
     const want = () => PQ[APP.state.settings.progQ] || PQ['1080'];
+    const FPS = () => +APP.state.settings.progFps === 60 ? 60 : 30;
     let cap = null, err = '';
+    APP.onState(() => { const v = cap && cap.getVideoTracks()[0]; if (v && v.__f !== FPS()) { v.__f = FPS(); v.applyConstraints({ frameRate: { ideal: FPS(), max: 60 }, width: { ideal: want()[0] }, height: { ideal: want()[1] } }).catch(() => {}); } });
     function report() {
       const v = cap && cap.getVideoTracks()[0], s = v ? v.getSettings() : {};
       const lv = window.__levels ? window.__levels() : {};
-      APP.post('/__feed/status', cap ? { ok: true, w: s.width || 0, h: s.height || 0, audio: cap.getAudioTracks().length, vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio, lv } : { ok: false, err, lv });
+      APP.post('/__feed/status?mix=' + MIX, cap ? { ok: true, w: s.width || 0, h: s.height || 0, audio: cap.getAudioTracks().length, vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio, lv } : { ok: false, err, lv });
     }
     async function capture() {
       try {
         const st = await navigator.mediaDevices.getDisplayMedia({
-          video: { frameRate: { ideal: 30, max: 30 }, width: { ideal: want()[0] }, height: { ideal: want()[1] } },
+          video: { frameRate: { ideal: FPS(), max: 60 }, width: { ideal: want()[0] }, height: { ideal: want()[1] } },
           audio: { suppressLocalAudioPlayback: true, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
           preferCurrentTab: true, selfBrowserSurface: 'include', systemAudio: 'exclude', surfaceSwitching: 'exclude', monitorTypeSurfaces: 'exclude',
         });
@@ -432,7 +519,7 @@
     function halt(j) { try { if (j.mr.state !== 'inactive') j.mr.stop(); } catch (e) {} }
     async function jobs() {
       let L;
-      try { L = (await (await fetch('/__feed/jobs', { cache: 'no-store' })).json()).jobs || []; } catch (e) { return; }
+      try { L = (await (await fetch('/__feed/jobs?mix=' + MIX, { cache: 'no-store' })).json()).jobs || []; } catch (e) { return; }
       const ids = new Set(L.map(x => String(x.sid)));
       Object.keys(run).forEach(id => { if (!ids.has(id)) { halt(run[id]); delete run[id]; } });
       for (const x of L) {
@@ -443,7 +530,7 @@
             j = run[x.sid] = { sid: x.sid, mr, q: [], busy: false, dead: false };
             const me = j;
             mr.ondataavailable = e => { if (e.data && e.data.size && !me.dead) { me.q.push(e.data); flush(me); } };
-            mr.start(1000);
+            mr.start(x.slice || 1000);
           } catch (e) { err = 'recorder: ' + e.message; report(); }
         }
         if (j && j.mr.state !== 'inactive') {

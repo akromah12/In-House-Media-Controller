@@ -26,6 +26,7 @@
                  two: two short lines per slide, ld: LyricDisplay address, bs: BibleShow Output folder,
                  stinger: wipe on background change, ownBg: graphics keep their own background,
                  st: { pick: stinger 1-4, own: {n: Hall Media video} } }
+     mix / settings.mixes / settings.dest: Live and the other pictures, and In House / Live / Both (mixes.js)
    } */
 (function () {
   const DEF = {
@@ -39,7 +40,7 @@
     slideEdit: {},
     ltList: [],
     annList: [], videoList: [], musicList: [],
-    vplay: null, music: null, held: {},
+    vplay: null, music: null, held: {}, mix: {},
     settings: { lyrics: 'app', bible: 'app', two: true, ld: '127.0.0.1:4000', bs: '', stinger: true, ownBg: false, foot: {}, designs: {}, bug: { src: '', pos: 'tr', size: 12, alpha: 100 }, st: { pick: 1, own: {} }, gfx: {}, church: {} },
   };
   const clone = o => JSON.parse(JSON.stringify(o));
@@ -84,7 +85,7 @@
       lvProgMeter = lvCtx.createAnalyser(); lvProgMeter.fftSize = 2048; lvProg.connect(lvProgMeter);
     }
     if (lvCtx.state === 'suspended') lvCtx.resume().catch(() => {});
-    return { ctx: lvCtx, prog: lvProg, master: lvMaster };
+    return { ctx: lvCtx, prog: lvProg, master: lvMaster, out: lvOut };
   };
   const lvEls = new Set();
   A.levelGain = src => {
@@ -160,6 +161,13 @@
     const c = L.length <= 1 ? 1 : L.length <= 4 ? 2 : L.length <= 9 ? 3 : 4;
     return { g: 'auto', cols: c, rows: Math.max(1, Math.ceil(L.length / c)), list: L };
   };
+  // a web page that may be shown: never a page of this computer's own servers (this app's too)
+  A.webOk = u => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) && !/^(localhost|0\.0\.0\.0|127\.|\[)/i.test(x.hostname) && x.hostname !== location.hostname; } catch (e) { return false; } };
+  // what is up, for plug-ins (words and names only; never addresses, keys or settings)
+  A.plugNow = s => {
+    const P = s.program || {}, m = P.words === false ? null : P.main, L = m && m.type === 'lyrics' ? m.ly || s.live : null, it = L && L.index != null ? L.items[L.index] : null;
+    return { kind: m ? m.type : '', song: L ? String(L.song).split('/').pop() : '', line: it ? (typeof it === 'object' ? it.mainLine : it) : '', ref: (m && m.ref) || '', text: m && m.type === 'bible' ? m.text || '' : '', deck: (m && m.deck) || '', slide: m && m.type === 'slide' ? m.index + 1 : 0, slides: (m && m.count) || 0, live: !!(s.stage && s.stage.onair) };
+  };
   A.post = (url, body) => fetch(url, { method: 'POST', headers: { 'X-App': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then(r => r.json()).catch(() => ({}));
   A.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -173,17 +181,22 @@
   async function pull() { try { const t = await (await fetch('/__state', { cache: 'no-store' })).text(); apply(JSON.parse(t)); share(t); } catch (e) {} }
   let polling = false;
   function poll() { if (polling) return; polling = true; setInterval(pull, 500); }
+  // commands from the remote control (remote.rs), for the control page
+  const cmds = []; let cmdLast = 0;
+  const cmd = t => { try { const c = JSON.parse(t); if (c.id <= cmdLast) return; cmdLast = c.id; cmds.forEach(f => f(c)); } catch (e) { console.error(e); } };
+  A.onCmd = fn => cmds.push(fn);
   function own() {
     if (!window.EventSource) return poll();
     const es = new EventSource('/__events');
     let got = false;
     es.onmessage = e => { got = true; try { apply(JSON.parse(e.data)); } catch (x) {} share(e.data); };
+    es.addEventListener('cmd', e => { cmd(e.data); share('cmd ' + e.data); });
     es.onerror = () => { if (!got) { es.close(); poll(); } };   // after it worked once, EventSource reconnects by itself
   }
   function listen() {
     if (!(window.BroadcastChannel && navigator.locks && navigator.locks.request)) return own();
     bc = new BroadcastChannel('app-state');
-    bc.onmessage = e => { if (!lead) try { apply(JSON.parse(e.data)); } catch (x) {} };
+    bc.onmessage = e => { if (!lead && typeof e.data === 'string' && e.data.startsWith('cmd ')) return cmd(e.data.slice(4)); if (!lead) try { apply(JSON.parse(e.data)); } catch (x) {} };
     // held until this page closes
     navigator.locks.request('app-events', () => new Promise(() => { lead = true; pull(); own(); })).catch(() => { lead = true; own(); });
   }

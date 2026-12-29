@@ -1,0 +1,11 @@
+{
+  "id": "prayer-list", "name": "Prayer requests", "version": "1.0", "author": "In House", "icon": "heart", "kind": "graphic", "full": true,
+  "about": "A prayer list; a long one turns its pages by itself",
+  "fields": [
+    { "k": "title", "label": "Title", "def": "Let us pray for" },
+    { "k": "list", "label": "Requests, one on each line", "type": "area", "rows": 9, "def": "", "hint": "A name, then : and the request:   The Owusu family: comfort in their loss. Ask people first: on the stream everyone can read it." },
+    { "k": "per", "label": "How many at a time", "type": "select", "def": "5", "options": [["3", "3 (big)"], ["5", "5"], ["7", "7 (small)"]] },
+    { "k": "secs", "label": "Seconds for each page", "type": "number", "def": "12" },
+    { "k": "verse", "label": "Words at the bottom", "def": "Pray for one another.  James 5:16" }
+  ]
+}

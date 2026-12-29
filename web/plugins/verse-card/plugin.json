@@ -1,0 +1,5 @@
+{
+  "id": "verse-card", "name": "Service sign", "version": "1.0", "author": "In House", "icon": "card-heading", "kind": "graphic", "full": true,
+  "about": "A full screen sign: big words, the song that is up, and the time",
+  "fields": [ { "k": "big", "label": "Big words", "def": "Welcome" }, { "k": "small", "label": "Under them", "type": "area", "def": "Please put your phone on silent" } ]
+}

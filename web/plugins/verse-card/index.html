@@ -1,0 +1,7 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html, body { margin: 0; height: 100%; } body { color: #fff; font-family: Montserrat, "Segoe UI", sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; animation: in .8s both; } @keyframes in { from { opacity: 0; } }
+h1 { font-size: 170px; margin: 0; } p { font-size: 58px; margin: 24px 0 0; white-space: pre-line; opacity: .9; } #t { position: absolute; bottom: 60px; font-size: 54px; font-weight: 700; }
+</style></head><body><h1></h1><p></p><div id="t"></div><script>
+const Q = new URLSearchParams(location.search), f = JSON.parse(Q.get('f') || '{}'), c = JSON.parse(Q.get('c') || '{}'); document.body.style.background = `linear-gradient(135deg, ${c.dark || '#161c24'}, ${c.main || '#3d8bfd'})`;
+document.querySelector('h1').textContent = f.big || ''; document.querySelector('p').textContent = f.small || ''; const tick = () => { document.getElementById('t').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }; tick(); setInterval(tick, 1000);
+</script></body></html>

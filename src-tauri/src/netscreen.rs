@@ -12,8 +12,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// the files and feeds of the hall screen page (output.html), nothing else
-const ALLOW: &[&str] = &["/output.html", "/common.js", "/designs.js", "/output.js", "/brand.json", "/__state", "/__events", "/__bibleshow", "/favicon.ico"];
-const ALLOW_DIR: &[&str] = &["/vendor/", "/gfx/", "/__file/", "/__slide/"];
+const ALLOW: &[&str] = &["/output.html", "/common.js", "/mixes.js", "/graphic.html", "/stage.html", "/stage.js", "/lyrics.js", "/gfxdraw.js", "/designs.js", "/output.js", "/brand.json", "/__state", "/__events", "/__bibleshow", "/favicon.ico"];
+const ALLOW_DIR: &[&str] = &["/vendor/", "/gfx/", "/__file/", "/__slide/", "/__plugin/"];
 /// request headers passed on (video seeking needs Range)
 const KEEP: &[&str] = &["range", "if-none-match", "if-modified-since", "accept", "user-agent"];
 

@@ -1,6 +1,12 @@
-Third-party files in this folder (all MIT licence), copied from jsDelivr (npm) so the app works with no internet:
+Third-party files in this folder (MIT licence, but for the one at the end), copied from jsDelivr (npm) so the app works with no internet:
   bootstrap.min.css            Bootstrap 5.3.3        https://getbootstrap.com          (c) The Bootstrap Authors
   bootstrap-icons.min.css,
   fonts/bootstrap-icons.*      Bootstrap Icons 1.11.3 https://icons.getbootstrap.com    (c) The Bootstrap Authors
   sweetalert2.all.min.js       SweetAlert2 11.14.5    https://sweetalert2.github.io     (c) Tristan Edwards & Limon Monte
 The MIT licence: https://opensource.org/license/mit
+
+  vdoninja-sdk.min.js          VDO.Ninja SDK 1.6.2    https://github.com/steveseguin/ninjasdk   (c) Steve Seguin
+Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/), used as it is, not changed; its source is at the address above.
+
+  ../plugins/ways-to-give/qrcode.js   qrcode-generator 2.0.4   https://github.com/kazuhikoarase/qrcode-generator   (c) Kazuhiko Arase, MIT licence
+("QR Code" is a registered trademark of DENSO WAVE INCORPORATED.)

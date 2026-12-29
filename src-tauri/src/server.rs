@@ -36,8 +36,29 @@ pub struct Ctx {
 // (change number, state as JSON); BELL wakes the /__events streams when it changes
 static STATE: Mutex<(u64, String)> = Mutex::new((0, String::new()));
 static BELL: Condvar = Condvar::new();
-// the Program feed's last word: when (ms), and { ok, w, h, audio } or { ok: false, err }
-static FEED: Mutex<(u64, Value)> = Mutex::new((0, Value::Null));
+// each Program feed's last word, by its picture ("" = the hall's, else a mix): when (ms), and { ok, w, h, audio } or { ok: false, err }
+static FEED: Mutex<Vec<(String, u64, Value)>> = Mutex::new(Vec::new());
+// commands for the control page (remote.rs): the last ones, numbered; pushed on /__events like the state
+static CMDS: Mutex<(u64, Vec<(u64, String)>)> = Mutex::new((0, Vec::new()));
+pub fn command(v: &Value) {
+    { let mut g = CMDS.lock().unwrap(); g.0 += 1; let n = g.0; let mut v = v.clone(); v["id"] = json!(n); v["at"] = json!(now_ms()); g.1.push((n, v.to_string())); if g.1.len() > 50 { g.1.remove(0); } }
+    let _g = STATE.lock().unwrap(); BELL.notify_all();
+}
+/// a network camera of the Cameras page, by its id: { ndi: name } or { url: address } (netcam.rs)
+pub fn cam_net(id: &str) -> Option<Value> {
+    let v: Value = serde_json::from_str(&STATE.lock().unwrap().1).ok()?;
+    v["settings"]["cams"].as_array()?.iter().find(|c| c["id"].as_str() == Some(id)).map(|c| c["net"].clone()).filter(|n| n.is_object())
+}
+/// a display of this computer, by its name: x, y, width, height, which one (for capturing it: netcam.rs)
+static APP: Mutex<Option<tauri::AppHandle>> = Mutex::new(None);
+pub fn monitor(name: &str) -> Option<(i32, i32, u32, u32, usize)> {
+    let a = APP.lock().unwrap().clone()?;
+    let l = a.available_monitors().ok()?;
+    l.iter().enumerate().find(|(_, m)| mon_name(m) == name).map(|(i, m)| (m.position().x, m.position().y, m.size().width / 2 * 2, m.size().height / 2 * 2, i))
+}
+fn docs(ctx: &Ctx) -> PathBuf { ctx.media.parent().map(|p| p.to_path_buf()).unwrap_or_default() }
+fn brand_id(ctx: &Ctx) -> String { fs::read_to_string(ctx.brand.join("brand.json")).ok().and_then(|s| serde_json::from_str::<Value>(s.trim_start_matches('\u{feff}')).ok()).and_then(|v| v["app"].as_str().map(String::from)).unwrap_or_default() }
+fn mix_id(s: &str) -> String { s.chars().filter(|c| c.is_ascii_alphanumeric()).take(16).collect() }
 fn now_ms() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0) }
 
 const VIDEO: &[&str] = &["mp4", "m4v", "mov", "webm"];
@@ -45,6 +66,7 @@ const IMAGE: &[&str] = &["png", "jpg", "jpeg", "webp", "gif"];
 const AUDIO: &[&str] = &["mp3", "m4a", "wav", "ogg", "aac", "flac"];
 
 pub fn start(ctx: Arc<Ctx>) -> std::io::Result<()> {
+    *APP.lock().unwrap() = Some(ctx.app.clone());
     if let Ok(s) = fs::read_to_string(ctx.conf.join("state.json")) {
         if let Ok(v) = serde_json::from_str::<Value>(&s) { STATE.lock().unwrap().1 = v.to_string(); }
     }
@@ -111,7 +133,8 @@ fn read_req(r: &mut BufReader<TcpStream>) -> Option<Req> {
 /// play and be measured without a click first (the Audio meters, videos with sound). Record › Program records the window
 /// called "... - Output" (the hall screen) without asking which window, where WebView2 allows it. Every window of
 /// the app must be made with the same arguments (they share one WebView2), and these keep Tauri's own defaults.
-pub const WV_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required --auto-select-desktop-capture-source=Output";
+const CAP_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
+pub const WV_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required --auto-select-desktop-capture-source=Output";
 // the Program feed: its own WebView2 (its own folder, so its own switches): itself shared without asking (its own tab,
 // picked by its title "Output": the fake media UI alone could pick the whole screen; output.js refuses anything but
 // its tab), never slowed down off screen; the Audio inputs (Audio › Master) open without a question and are listed by
@@ -121,20 +144,22 @@ pub const FEED_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScree
 /// the Program feed (Windows): output.html as the main hall screen sees it, in a window off screen at the Program size
 /// (Settings › Program output). It records itself and sends the pieces to ffmpeg (stream.rs feed_jobs). Opened again at
 /// a new size, it is only resized.
-fn feed_open(ctx: &Ctx, w: u32, h: u32) -> Value {
+/// Each picture (the hall's, Live, another mix) has its own feed window, in its own WebView2 folder: so each records only itself.
+fn feed_open(ctx: &Ctx, mix: &str, w: u32, h: u32) -> Value {
     if !cfg!(windows) { return json!({ "error": "unsupported" }); }
     let (w, h) = (w.clamp(640, 3840) / 2 * 2, h.clamp(360, 2160) / 2 * 2);
-    if let Some(win) = ctx.app.get_webview_window("feed") {
+    let label = format!("feed{}", mix);
+    if let Some(win) = ctx.app.get_webview_window(&label) {
         let _ = win.set_size(tauri::PhysicalSize::new(w, h));
         return json!({ "ok": true, "w": w, "h": h });
     }
     let name = ctx.app.get_webview_window("control").and_then(|c| c.title().ok()).unwrap_or_default();
-    let u = format!("http://127.0.0.1:{}/output.html?feed=1&screen=1", ctx.port);
+    let u = format!("http://127.0.0.1:{}/output.html?feed=1&screen=1&mix={}", ctx.port, mix);
     let Ok(url) = u.parse::<tauri::Url>() else { return json!({ "error": "bad address" }) };
-    let b = tauri::WebviewWindowBuilder::new(&ctx.app, "feed", tauri::WebviewUrl::External(url))
+    let b = tauri::WebviewWindowBuilder::new(&ctx.app, label.as_str(), tauri::WebviewUrl::External(url))
         .title(format!("{} - Program feed", name)).decorations(false).skip_taskbar(true).focused(false).resizable(false)
         .position(-12000.0, -12000.0).inner_size(w as f64, h as f64)
-        .data_directory(ctx.conf.join("feed-webview")).additional_browser_args(FEED_ARGS);
+        .data_directory(ctx.conf.join(format!("feed-webview{}", mix))).additional_browser_args(FEED_ARGS);
     match b.build() {
         Ok(win) => {
             let _ = win.set_size(tauri::PhysicalSize::new(w, h));
@@ -232,6 +257,20 @@ fn route(req: &Req, r: &mut BufReader<TcpStream>, o: &mut Out, ctx: &Ctx) -> std
             };
             o.json(&json!({ "ok": ok }))
         }
+        // a window of this computer as a camera: a small window that asks which one (capture.html). Its own browser folder:
+        // the other windows take the Output by themselves when something asks for a window
+        "/__capture" if post => {
+            let id = mix_id(&req.q("id")); if cam_net(&id).map(|n| n["win"].is_string()) != Some(true) { return o.json(&json!({ "error": "not a window camera" })); }
+            let label = format!("cap-{}", id);
+            if let Some(w) = ctx.app.get_webview_window(&label) { let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus(); return o.json(&json!({ "ok": true })); }
+            let name = percent_encoding::utf8_percent_encode(&req.q("name"), percent_encoding::NON_ALPHANUMERIC).to_string();
+            let ok = match format!("http://127.0.0.1:{}/capture.html?id={}&name={}", ctx.port, id, name).parse() {
+                Ok(u) => tauri::WebviewWindowBuilder::new(&ctx.app, label.as_str(), tauri::WebviewUrl::External(u)).title("Window to camera").inner_size(460.0, 430.0)
+                    .data_directory(ctx.conf.join("capture-webview")).additional_browser_args(CAP_ARGS).build().is_ok(),
+                Err(_) => false,
+            };
+            o.json(&json!({ "ok": ok }))
+        }
         // PTZ cameras: one command at a time, sent from this computer to a camera on the local network (ptz.rs)
         "/__ptz" if post => {
             let b = body_json(r, req, 4096).map(|v| v.to_string()).unwrap_or_default();
@@ -251,21 +290,70 @@ fn route(req: &Req, r: &mut BufReader<TcpStream>, o: &mut Out, ctx: &Ctx) -> std
         "/__stream/key" if post => { let v = match body_json(r, req, 8192) { Some(b) => crate::stream::key_set(&ctx.conf, &b), None => json!({ "error": "bad request" }) }; o.json(&v) }
         "/__stream/start" if post => { let v = match body_json(r, req, 65536) { Some(b) => crate::stream::start(&ctx.conf, &ctx.media, &b), None => json!({ "error": "bad request" }) }; o.json(&v) }
         "/__stream/add" if post => { let v = crate::stream::add(req.q("sid").parse().unwrap_or(0), r, req.len); o.json(&v) }
-        "/__stream/stop" if post => { let k = req.q("kind"); let k = if k == "rec" { "rec" } else { "stream" }; if req.q("soft") == "1" { crate::stream::release(k); } else { crate::stream::stop(k); } o.json(&json!({ "ok": true })) }
+        "/__stream/stop" if post => { let k = req.q("kind"); if req.q("soft") == "1" { crate::stream::release(&k); } else { crate::stream::stop(&k); } o.json(&json!({ "ok": true })) }
         "/__stream/status" => { let v = crate::stream::status(&req.q("kind")); o.json(&v) }
+        "/__stream/encoders" => { let v = crate::stream::encoder_info(req.q("again") == "1"); o.json(&v) }
+        "/__replay/save" if post => { let v = crate::stream::replay_save(&ctx.conf, &ctx.media, req.q("s").parse().unwrap_or(15), &req.q("name")); o.json(&v) }
+        "/__clip" if post => {
+            let v = match body_json(r, req, 8192) { Some(b) => match media_name(b["src"].as_str().unwrap_or("")) { Some(n) => crate::stream::clip(&ctx.media, &ctx.media.join(n), &b), None => json!({ "error": "not found" }) }, None => json!({ "error": "bad request" }) };
+            o.json(&v)
+        }
+        // NDI (ndi.rs) and network cameras (netcam.rs)
+        "/__ndi" => { let v = crate::ndi::sources(); o.json(&v) }
+        "/__netcams" => { let v = crate::netcam::status(); o.json(&v) }
+        // the remote control (remote.rs)
+        "/__remote" if post => { crate::remote::set(&ctx.conf, req.q("on") == "1", req.q("new") == "1"); let v = crate::remote::info(&ctx.conf, ctx.port); o.json(&v) }
+        "/__remote" => { let v = crate::remote::info(&ctx.conf, ctx.port); o.json(&v) }
+        "/__remote/summary" if post => { if let Some(b) = body_json(r, req, 262144) { crate::remote::summary(&b); } o.json(&json!({ "ok": true })) }
+        // a mix in a window of its own (Outputs › Open in a window)
+        "/__mixwin" if post => {
+            let m = mix_id(&req.q("mix")); let label = format!("mix{}", m);
+            if let Some(w) = ctx.app.get_webview_window(&label) { let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus(); return o.json(&json!({ "ok": true })); }
+            let ok = match format!("http://127.0.0.1:{}/output.html?screen=1&mix={}&quiet=1", ctx.port, m).parse() {
+                Ok(u) => tauri::WebviewWindowBuilder::new(&ctx.app, label.as_str(), tauri::WebviewUrl::External(u)).title(format!("{} - Output", req.q("name").chars().filter(|c| !c.is_control()).take(40).collect::<String>())).inner_size(1280.0, 720.0).additional_browser_args(WV_ARGS).build().is_ok(),
+                Err(_) => false,
+            };
+            o.json(&json!({ "ok": ok }))
+        }
         "/__stream/devices" => { let v = json!({ "devices": crate::stream::devices() }); o.json(&v) }
         // the Program feed (Windows): a window of its own, off screen at the Program size, that records itself
-        "/__feed/open" if post => { let v = feed_open(ctx, req.q("w").parse().unwrap_or(1920), req.q("h").parse().unwrap_or(1080)); o.json(&v) }
-        "/__feed/close" if post => { if let Some(w) = ctx.app.get_webview_window("feed") { let _ = w.close(); } *FEED.lock().unwrap() = (0, json!(null)); o.json(&json!({ "ok": true })) }
-        "/__feed/status" if post => { let b = body_json(r, req, 32768).unwrap_or(json!(null)); *FEED.lock().unwrap() = (now_ms(), b); o.json(&json!({ "ok": true })) }
-        "/__feed/status" => { let (t, v) = FEED.lock().unwrap().clone(); let open = ctx.app.get_webview_window("feed").is_some(); o.json(&json!({ "open": open, "age": if t == 0 { u64::MAX } else { now_ms().saturating_sub(t) }, "feed": v })) }
-        "/__feed/jobs" => { let v = crate::stream::feed_jobs(); o.json(&v) }
+        "/__feed/open" if post => { let v = feed_open(ctx, &mix_id(&req.q("mix")), req.q("w").parse().unwrap_or(1920), req.q("h").parse().unwrap_or(1080)); o.json(&v) }
+        "/__feed/close" if post => { let m = mix_id(&req.q("mix")); if let Some(w) = ctx.app.get_webview_window(&format!("feed{}", m)) { let _ = w.close(); } FEED.lock().unwrap().retain(|x| x.0 != m); o.json(&json!({ "ok": true })) }
+        "/__feed/status" if post => { let b = body_json(r, req, 32768).unwrap_or(json!(null)); { let m = mix_id(&req.q("mix")); let mut g = FEED.lock().unwrap(); g.retain(|x| x.0 != m); g.push((m, now_ms(), b)); } o.json(&json!({ "ok": true })) }
+        "/__feed/status" => { let m = mix_id(&req.q("mix")); let (t, v) = FEED.lock().unwrap().iter().find(|x| x.0 == m).map(|x| (x.1, x.2.clone())).unwrap_or((0, json!(null))); let open = ctx.app.get_webview_window(&format!("feed{}", m)).is_some(); o.json(&json!({ "open": open, "age": if t == 0 { u64::MAX } else { now_ms().saturating_sub(t) }, "feed": v })) }
+        "/__feed/jobs" => { let v = crate::stream::feed_jobs(&mix_id(&req.q("mix"))); o.json(&v) }
         "/__feed/pause" if post => { let v = crate::stream::pause(req.q("sid").parse().unwrap_or(0), req.q("on") == "1"); o.json(&v) }
         "/__media" => { let v = media_list(&ctx.media); o.json(&v) }
         "/__media/open" if post => { let s = req.q("sub"); open_folder(&if MEDIA_DIRS.contains(&s.as_str()) { ctx.media.join(&s) } else { ctx.media.clone() }); o.json(&json!({ "ok": true })) }
         "/__media/add" if post => { let v = media_add(&ctx.media, &req.q("to")); o.json(&v) }
         "/__media/delete" if post => { let v = media_delete(&ctx.media, &req.q("name")); o.json(&v) }
         "/__media/level" if post => { let v = media_level(&ctx.media, &req.q("name")); o.json(&v) }
+        // plug-ins (plugins.rs)
+        "/__plugins" => { let v = crate::plugins::list(&ctx.web, &docs(ctx)); o.json(&v) }
+        "/__plugins/install" if post => {
+            if req.len == 0 || req.len > 200 << 20 { return o.json(&json!({ "error": "The file is too big for a plug-in." })); }
+            let mut b = vec![0u8; req.len as usize]; r.read_exact(&mut b)?;
+            let v = crate::plugins::install(&docs(ctx), std::io::Cursor::new(b), req.q("look") == "1"); o.json(&v)
+        }
+        "/__plugins/remove" if post => { let v = crate::plugins::remove(&docs(ctx), &req.q("id")); o.json(&v) }
+        "/__plugins/open" if post => { open_folder(&crate::plugins::dir(&docs(ctx))); o.json(&json!({ "ok": true })) }
+        p if p.starts_with("/__plugin/") => match crate::plugins::file(&ctx.web, &docs(ctx), &p[10..]) {
+            Some(f) => { let b = fs::read(&f)?; o.send(200, ctype(&f), &[("Cache-Control", "no-cache".into()), ("Content-Security-Policy", crate::plugins::CSP.into()), ("Access-Control-Allow-Origin", "*".into()), ("X-Content-Type-Options", "nosniff".into())], &b) }
+            None => o.status(404),
+        },
+        // backup (backup.rs)
+        "/__backup" if post => { let v = match body_json(r, req, 8192) { Some(b) => crate::backup::make(&ctx.conf, &docs(ctx), &brand_id(ctx), &b), None => json!({ "error": "bad request" }) }; o.json(&v) }
+        "/__backup" => { let mut v = crate::backup::list(&docs(ctx)); v["job"] = crate::backup::job(); v["brand"] = json!(brand_id(ctx)); o.json(&v) }
+        "/__backup/upload" if post => { let v = crate::backup::upload(&docs(ctx), &req.q("name"), r, req.len); o.json(&v) }
+        "/__backup/size" => { let v = crate::backup::size(&ctx.conf, &docs(ctx)); o.json(&v) }
+        "/__backup/look" => { let v = crate::backup::look(&docs(ctx), &req.q("name")); o.json(&v) }
+        "/__backup/delete" if post => { let v = crate::backup::delete(&docs(ctx), &req.q("name")); o.json(&v) }
+        "/__backup/open" if post => { open_folder(&crate::backup::dir(&docs(ctx))); o.json(&json!({ "ok": true })) }
+        "/__backup/restore" if post => {
+            let v = crate::backup::restore(&ctx.conf, &docs(ctx), &brand_id(ctx), &req.q("name"), |s| { { let mut g = STATE.lock().unwrap(); g.0 += 1; g.1 = s; } BELL.notify_all(); });
+            o.json(&v)
+        }
+        "/__vcam" => { let v = json!({ "installed": crate::vcam::installed(), "windows": cfg!(windows) }); o.json(&v) }
         "/__bibleshow" => bibleshow(req, o),
         p if p.starts_with("/__file/") => match media_name(&p[8..]) { Some(n) => stream_file(req, o, &ctx.media.join(n)), None => o.status(404) },
         p if p.starts_with("/gfx/") => static_file(req, o, &ctx.brand.join("gfx"), &p[5..]),
@@ -282,10 +370,14 @@ fn message() -> String {
 fn events(o: &mut Out) -> std::io::Result<()> {
     o.s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")?;
     let mut seen = u64::MAX;
+    let mut cmd = CMDS.lock().unwrap().0;
     loop {
+        // commands from the remote control, before the wait
+        let cs: Vec<(u64, String)> = CMDS.lock().unwrap().1.iter().filter(|x| x.0 > cmd).cloned().collect();
+        for (n, c) in cs { cmd = n; o.s.write_all(format!("event: cmd\ndata: {}\n\n", c).as_bytes())?; o.s.flush()?; }
         let rev = {
             let g = STATE.lock().unwrap();
-            let g = if g.0 == seen { BELL.wait_timeout(g, Duration::from_secs(15)).unwrap().0 } else { g };
+            let g = if g.0 == seen && CMDS.lock().unwrap().0 == cmd { BELL.wait_timeout(g, Duration::from_secs(15)).unwrap().0 } else { g };
             g.0
         };
         let line = if rev != seen { seen = rev; format!("data: {}\n\n", message()) } else { ": still here\n\n".to_string() };
@@ -322,12 +414,15 @@ fn place_extras(ctx: &Ctx) {
         if id.is_empty() || id == "1" || sc["on"].as_bool() != Some(true) || all_off { continue; }
         let want = sc["display"].as_str().unwrap_or("");
         let Some(m) = mons.iter().find(|m| !want.is_empty() && mon_name(m) == want) else { continue };
-        let label = format!("out-{}", id);
+        // what this screen shows: the hall (""), Live or another mix (Outputs)
+        let mix = mix_id(sc["mix"].as_str().unwrap_or(""));
+        let label = if mix.is_empty() { format!("out-{}", id) } else { format!("out-{}-{}", id, mix) };
         keep.push(label.clone());
         let w = match ctx.app.get_webview_window(&label) {
             Some(w) => w,
             None => {
-                let url = format!("http://127.0.0.1:{}/output.html?screen={}", ctx.port, id);
+                // "stage" = the stage screen (stage.html) instead of a picture
+                let url = if mix == "stage" { format!("http://127.0.0.1:{}/stage.html?screen={}", ctx.port, id) } else { format!("http://127.0.0.1:{}/output.html?screen={}&mix={}", ctx.port, id, mix) };
                 let Ok(u) = url.parse() else { continue };
                 let title = format!("Screen: {}", sc["label"].as_str().unwrap_or(id.as_str()));
                 match tauri::WebviewWindowBuilder::new(&ctx.app, label.as_str(), tauri::WebviewUrl::External(u)).title(title).decorations(false).visible(false).additional_browser_args(WV_ARGS).build() {
