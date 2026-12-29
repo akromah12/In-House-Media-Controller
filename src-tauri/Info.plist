@@ -4,6 +4,8 @@
 <dict>
   <key>NSCameraUsageDescription</key>
   <string>The Cameras page shows your cameras on the hall screen.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>For the remote control on a phone, Share, NDI and network cameras.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>The Audio page measures the sound coming in (the mixer feed, microphones) to warn when there is no sound.</string>
 </dict>

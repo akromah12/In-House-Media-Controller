@@ -1,0 +1,1 @@
+{ "id": "quick-buttons", "name": "Big buttons", "version": "1.0", "author": "In House", "icon": "grid-3x3-gap", "kind": "panel", "height": 330, "can": ["control"], "about": "The buttons used most, big, for a touch screen" }

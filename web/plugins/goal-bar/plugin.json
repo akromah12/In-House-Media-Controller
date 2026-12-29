@@ -1,0 +1,11 @@
+{
+  "id": "goal-bar", "name": "Goal bar", "version": "1.0", "author": "In House", "icon": "bar-chart-line", "kind": "graphic",
+  "about": "How far an offering or project has come",
+  "fields": [
+    { "k": "title", "label": "What it is for", "def": "Building fund" },
+    { "k": "now", "label": "Reached so far", "type": "number", "def": "12500" },
+    { "k": "goal", "label": "Goal", "type": "number", "def": "20000" },
+    { "k": "unit", "label": "Sign in front ($, GH₵ or empty)", "def": "$" },
+    { "k": "place", "label": "Where", "type": "select", "def": "bottom", "options": [["bottom", "Bottom"], ["top", "Top"]] }
+  ]
+}

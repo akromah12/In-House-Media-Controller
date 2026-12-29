@@ -154,7 +154,8 @@ fn answer(s: TcpStream, conf: &Path, pres: &Path) -> std::io::Result<()> {
         let own = s["settings"]["lyrics"].as_str() != Some("ld");
         let pg = &s["program"];
         let on = own && pg["main"]["type"].as_str() == Some("lyrics") && pg["words"].as_bool() != Some(false);
-        let mut l = if own && s["live"].is_object() { s["live"].clone() } else { json!({ "song": null, "items": [] }) };
+        let mut l = if own && pg["main"]["ly"].is_object() { pg["main"]["ly"].clone() }      // Live is on another line: the hall's own place
+            else if own && s["live"].is_object() { s["live"].clone() } else { json!({ "song": null, "items": [] }) };
         l["on"] = json!(on);
         ("200 OK", "application/json", l.to_string().into_bytes())
     } else if path == "/__words/slide" {

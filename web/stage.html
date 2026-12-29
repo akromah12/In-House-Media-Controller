@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Stage screen</title>
+<!-- The stage screen (Stage page): what the singers and the preacher see. The words now, big; the next ones; a clock, a timer and
+     messages from the operator. Never shown to the hall. On a display of this computer, or in a browser on the network (Screens) -->
+<style>
+:root { --z: 1; } * { box-sizing: border-box; } html, body { height: 100%; margin: 0; background: #000; color: #fff; overflow: hidden; font-family: Montserrat, "Segoe UI", system-ui, sans-serif; }
+body { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; padding: 2.4vh 2.6vw; gap: 1.6vh; }
+header, footer { display: flex; align-items: center; gap: 3vw; min-height: 0; } #what { flex: 1; min-width: 0; font-size: 3.4vh; font-weight: 600; color: #ffc861; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#clock { font-size: 6vh; font-weight: 700; font-variant-numeric: tabular-nums; } #timer { font-size: 7.4vh; font-weight: 800; font-variant-numeric: tabular-nums; padding: 0 1.6vw; border-radius: 1.4vh; background: #17351f; color: #7ff0a4; } #timer.warn { background: #493604; color: #ffd257; } #timer.over { background: #c2181f; color: #fff; }
+main { display: grid; grid-template-rows: minmax(0, 1.55fr) minmax(0, 1fr); gap: 1.6vh; min-height: 0; } main.one { grid-template-rows: 1fr; } main.side { grid-template-rows: 1fr; grid-template-columns: 1.9fr 1fr; }
+.b { position: relative; min-height: 0; overflow: hidden; display: flex; align-items: center; } .b > div { width: 100%; white-space: pre-line; line-height: 1.16; font-weight: 700; } .b small { position: absolute; top: 0; left: 0; font-size: 2.3vh; letter-spacing: .12em; text-transform: uppercase; color: #8b98a8; font-weight: 700; }
+#next { border-top: .3vh solid #2b3440; } #next > div { color: #a9bdd2; font-weight: 600; } main.side #next { border: 0; } .b img { max-width: 100%; max-height: 100%; margin: auto; display: block; object-fit: contain; } #next small { top: 1vh; } main.side .b { align-items: flex-start; padding-top: 4vh; }
+.tr { display: block; color: #9fd3ff; font-size: .62em; font-weight: 600; margin-top: .25em; } #note { color: #8df0c0; font-size: 3.6vh; font-weight: 600; flex: 1; white-space: pre-line; } #after { color: #8b98a8; font-size: 2.9vh; text-align: right; }
+#msg { position: fixed; left: 0; right: 0; bottom: 0; padding: 3vh 4vw; background: #ffd21f; color: #111; font-weight: 800; font-size: 8.5vh; line-height: 1.1; text-align: center; white-space: pre-line; display: none; } #msg.on { display: block; } #msg.flash { animation: fl .7s 6 alternate; } @keyframes fl { to { background: #ff3b30; color: #fff; } }
+#off { position: fixed; inset: 0; background: #000; display: none; }
+body.light { background: #fff; color: #000; } body.light #next > div { color: #42566b; } body.light #what { color: #a35c00; } body.light #next { border-color: #cfd6de; }
+</style></head>
+<body><header><div id="what"></div><div id="timer" hidden></div><div id="clock"></div></header>
+<main id="main"><section class="b" id="now"><small></small><div></div></section><section class="b" id="next"><small>Next</small><div></div></section></main>
+<footer><div id="note"></div><div id="after"></div></footer><div id="msg"></div><div id="off"></div>
+<script src="common.js"></script><script src="mixes.js"></script><script src="lyrics.js"></script><script src="stage.js"></script></body></html>

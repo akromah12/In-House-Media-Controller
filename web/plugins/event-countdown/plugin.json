@@ -1,0 +1,13 @@
+{
+  "id": "event-countdown", "name": "Countdown to an event", "version": "1.0", "author": "In House", "icon": "calendar-event", "kind": "graphic", "full": true,
+  "about": "Days, hours and minutes to camp, a special service or a wedding",
+  "fields": [
+    { "k": "name", "label": "The event", "def": "Church camp" },
+    { "k": "date", "label": "Date", "type": "date", "def": "" },
+    { "k": "time", "label": "Time it starts", "type": "time", "def": "09:00" },
+    { "k": "info", "label": "Where, and what to know", "type": "area", "rows": 3, "def": "" },
+    { "k": "done", "label": "Words when it has started", "def": "It is today!" },
+    { "k": "bg", "label": "Background picture", "type": "image", "def": "" },
+    { "k": "pic", "label": "Picture, logo or vector (top right)", "type": "image", "def": "" }
+  ]
+}

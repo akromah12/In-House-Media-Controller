@@ -16,6 +16,10 @@
 <nav class="side" id="tabs">
   <div class="side-logo"><img id="logo" alt=""></div>
   <button data-tab="dash" title="Dashboard: every input at a glance"><i class="bi bi-grid-1x2"></i><span>Dashboard</span></button>
+  <button data-tab="inputs" title="Inputs: everything you can show or hear, in one list, each with Edit"><i class="bi bi-ui-checks-grid"></i><span>Inputs</span></button>
+  <button data-tab="outputs" title="Outputs: Live and the other pictures, screens, NDI, remote control"><i class="bi bi-diagram-3"></i><span>Outputs</span></button>
+  <button data-tab="stage" title="Stage: what the singers and the preacher see (words, next, clock, timer, messages)"><i class="bi bi-person-video3"></i><span>Stage</span></button>
+  <button data-tab="guests" title="Guests: people join by video link"><i class="bi bi-person-plus"></i><span>Guests</span></button>
   <button data-tab="checks" title="Checks: everything checked before the program or service"><i class="bi bi-clipboard-check"></i><span>Checks</span></button>
   <button data-tab="rundown" title="Program rundown"><i class="bi bi-list-ol"></i><span>Rundown</span></button>
   <button data-tab="lyrics" title="Lyrics (L)"><i class="bi bi-music-note-beamed"></i><span>Lyrics</span></button>
@@ -29,6 +33,8 @@
   <button data-tab="layouts" title="Layouts: cameras with slides / words, picture in picture, two cameras, multiview"><i class="bi bi-columns-gap"></i><span>Layouts</span></button>
   <button data-tab="announce" title="Announcement"><i class="bi bi-megaphone"></i><span>Announce</span></button>
   <button data-tab="graphics" title="Welcome, Offering, Countdown, After service and the church's other full-screen graphics"><i class="bi bi-window-fullscreen"></i><span>Graphics</span></button>
+  <button data-tab="design" title="Design: make your own lower thirds, graphics and animations"><i class="bi bi-brush"></i><span>Design</span></button>
+  <button data-tab="plugs" title="Plug-ins: more graphics and panels, and web pages"><i class="bi bi-puzzle"></i><span>Plug-ins</span></button>
   <button data-tab="lt" title="Lower third (N)"><i class="bi bi-person-badge"></i><span>Lower third</span></button>
   <button data-tab="ticker" title="Ticker (T)"><i class="bi bi-newspaper"></i><span>Ticker</span></button>
   <button data-tab="anim" title="Logos and animations"><i class="bi bi-stars"></i><span>Logos</span></button>
@@ -62,6 +68,7 @@
       </div>
       <div class="form-check form-switch m-0" title="Full screen (F)"><input class="form-check-input" type="checkbox" id="full"><label class="form-check-label small" for="full">Full screen</label></div>
       <button id="showOut" class="btn btn-sm btn-outline-secondary">Hide output</button>
+      <button id="liveMonBtn" class="btn btn-sm btn-outline-secondary" title="Show / hide the Live monitor"><i class="bi bi-broadcast-pin"></i> <span>Live</span></button>
       <button id="shareBtn" class="btn btn-sm btn-outline-secondary" title="Share the lyrics, Bible and slides with vMix / OBS on another computer"><i class="bi bi-broadcast"></i> <span>Share</span></button>
       <button id="themeBtn" class="btn btn-sm btn-outline-secondary" title="Light / dark"><i class="bi bi-moon-stars"></i></button>
     </div>
@@ -70,10 +77,11 @@
   <!-- Preview | transition | Program -->
   <section class="monitors">
     <div class="mon">
-      <div class="mlabel"><span class="chip">Preview</span><span class="what" id="pvWhat"></span></div>
+      <div class="mlabel"><span class="chip">Preview</span><span class="what" id="pvWhat"></span><button class="medit" data-edit="preview" title="Edit the words in Preview"><i class="bi bi-pencil"></i></button></div>
       <div class="screen"><iframe id="pv" src="output.html?view=preview&small=1" title="Preview"></iframe></div>
     </div>
     <div class="mid">
+      <div class="destsw" id="destSw" role="group" aria-label="Where Take goes"></div>
       <button id="take" class="btn btn-primary take" title="Everything in Preview to the hall screen">Take<small>Enter</small></button>
       <button id="words" class="btn btn-outline-secondary" title="Hide / show the words; the background stays"><span>Words on</span><small>Space</small></button>
       <button id="clearMain" class="btn btn-outline-secondary" title="Take the words / verse / slide off the hall screen">Clear<small>Esc</small></button>
@@ -81,8 +89,13 @@
       <div class="transbox" title="Transition for Take, Clear and Words"><small>Transition</small><select id="transK" class="form-select form-select-sm"></select><select id="transMs" class="form-select form-select-sm"><option value="300">0.3 s</option><option value="600">0.6 s</option><option value="1000">1 s</option><option value="1500">1.5 s</option><option value="2500">2.5 s</option></select></div>
     </div>
     <div class="mon">
-      <div class="mlabel"><span class="chip live"><i></i>Program</span><span class="what" id="pgWhat"></span></div>
+      <div class="mlabel"><span class="chip live"><i></i>In House</span><span class="what" id="pgWhat"></span><button class="medit" data-edit="program" title="Edit the words on the hall screen"><i class="bi bi-pencil"></i></button></div>
       <div class="screen"><iframe id="pg" src="output.html?view=program&small=1" title="Hall screen"></iframe></div>
+    </div>
+    <div class="mon" id="liveMon">
+      <div class="mlabel"><span class="chip live lv"><i></i><span id="lvName">Live</span></span><span class="what" id="lvWhat"></span></div>
+      <div class="screen"><iframe id="lv" title="Live"></iframe></div>
+      <div id="liveCtl"></div>
     </div>
   </section>
 
@@ -94,6 +107,71 @@
     <div class="tab" id="t-dash">
       <div class="dash" id="dashGrid"></div>
       <p class="hint mt-2">Each card shows what that input has on the hall screen (red), in Preview (green), or ready to go. <i class="bi bi-eye"></i> puts it in Preview, <b>Out</b> sends it to the hall screen, <i class="bi bi-eye-slash"></i> takes it off. The number is the overlay it uses (pick another below it); <i class="bi bi-gear"></i> opens its page.</p>
+    </div>
+
+    <div class="tab" id="t-inputs">
+      <div class="d-flex align-items-center gap-2 mb-2 flex-wrap"><div class="input-group input-group-sm" style="max-width:340px"><span class="input-group-text"><i class="bi bi-search"></i></span><input id="inFind" class="form-control" placeholder="Find a camera, song, lower third, picture…" autocomplete="off" spellcheck="false"></div>
+        <select class="form-select form-select-sm w-auto ms-auto" id="inAdd"><option value="">+ Add an input…</option><option value="cam">Camera (USB, capture card, NDI, network)</option><option value="aud">Sound input</option><option value="own">My own design</option><option value="lt">Lower third</option><option value="ann">Announcement</option><option value="deck">Presentation</option><option value="media">Picture or video</option><option value="music">Music</option><option value="song">Song</option><option value="dest">Stream destination</option></select></div>
+      <div class="intabs" id="inTabs"></div>
+      <div class="inlist" id="inList"></div>
+    </div>
+
+    <div class="tab" id="t-stage">
+      <div class="stg">
+        <div><div class="stgmon"><iframe id="stgF" title="The stage screen"></iframe></div>
+          <div class="d-flex align-items-center gap-2 mt-2 flex-wrap"><label class="input-group input-group-sm w-auto"><span class="input-group-text"><i class="bi bi-display"></i>&nbsp;Show it on</span><select id="stgDisp" class="form-select form-select-sm"></select></label><button class="btn btn-sm btn-outline-secondary" id="stgNet"><i class="bi bi-tablet"></i> On a tablet or TV by network</button><label class="form-check form-switch m-0 ms-auto"><input class="form-check-input" type="checkbox" id="stgOff"><span class="form-check-label">Black</span></label></div><div id="stgNetL" class="hint mt-2"></div></div>
+        <div>
+          <section class="setsec"><header><i class="bi bi-chat-square-text"></i><div><h6>Message to the stage</h6><p>Big and yellow, over the words. The hall never sees it.</p></div></header>
+            <div class="input-group input-group-sm"><input id="stgMsg" class="form-control" maxlength="140" placeholder="Please finish in 2 minutes"><button class="btn btn-primary" id="stgSend">Send</button><button class="btn btn-outline-secondary" id="stgClr">Clear</button></div><div class="stgq" id="stgQ"></div></section>
+          <section class="setsec"><header><i class="bi bi-stopwatch"></i><div><h6>Timer</h6><p>For the sermon. It turns yellow at 2 minutes, then red and counts how far over.</p></div></header>
+            <div class="d-flex gap-2 align-items-center flex-wrap"><b class="stgt" id="stgT">–</b><div class="btn-group btn-group-sm" id="stgMin"></div><label class="input-group input-group-sm w-auto"><input type="number" id="stgM" min="1" max="600" class="form-control" style="width:66px"><span class="input-group-text">min</span></label></div>
+            <div class="d-flex gap-2 mt-2"><button class="btn btn-sm btn-primary" id="stgGo"></button><button class="btn btn-sm btn-outline-secondary" id="stgP1">+ 1 min</button><button class="btn btn-sm btn-outline-secondary" id="stgM1">− 1 min</button><button class="btn btn-sm btn-outline-secondary" id="stgX">Take away</button></div></section>
+          <section class="setsec"><header><i class="bi bi-sliders"></i><div><h6>What it shows</h6><p>Notes are the lines in a song that start with //</p></div></header><div id="stgSet"></div></section>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab" id="t-guests">
+      <div class="d-flex align-items-center gap-2 mb-2 flex-wrap"><h6 class="m-0">Remote guests</h6><span class="hint m-0">Send a guest the link. They open it on a phone or computer and press Start: nothing to install.</span><button class="btn btn-sm btn-primary ms-auto" id="gsAdd"><i class="bi bi-person-plus"></i> Add a guest</button></div>
+      <div class="gsgrid" id="gsList"></div>
+      <section class="setsec mt-3"><header><i class="bi bi-arrow-left-right"></i><div><h6>What the guests see and hear</h6><p>From here back to them. They always see and hear each other.</p></div></header>
+        <div class="grid2"><label>Picture <select id="gsCam" class="form-select form-select-sm"></select></label><label>Sound <select id="gsAud" class="form-select form-select-sm"></select></label></div>
+        <p class="hint mb-0 mt-2">For the sound, use a feed from the mixer <b>without the guest in it</b> (a mix-minus), or one microphone. If the guest is in it, they hear themselves late.</p></section>
+      <p class="hint mt-2 mb-0">The guests connect through <b>VDO.Ninja</b>, a free service on the internet. Their picture and sound come straight to this computer when the networks allow it, and through its relay servers when they do not. The link is the key: send it only to the guest, and make a new one afterwards.</p>
+    </div>
+
+    <div class="tab" id="t-plugs">
+      <div class="d-flex align-items-center gap-2 mb-2 flex-wrap"><h6 class="m-0">Plug-ins</h6><span class="hint m-0">More graphics and panels, made by you or by someone else.</span><button class="btn btn-sm btn-outline-secondary ms-auto" id="pgDir"><i class="bi bi-folder2-open"></i> Open the folder</button><button class="btn btn-sm btn-primary" id="pgAdd"><i class="bi bi-plus-lg"></i> Add a plug-in (.zip)</button><input type="file" id="pgFile" accept=".zip" hidden></div>
+      <div class="pggrid" id="pgList"></div>
+      <h6 class="mt-3">Web pages</h6><div class="d-flex align-items-center gap-2 mb-2"><span class="hint m-0">Any web page as a graphic, like a browser source in OBS: a chat box, an alert, a scoreboard.</span><button class="btn btn-sm btn-outline-primary ms-auto" id="pgWeb"><i class="bi bi-globe"></i> Add a web page</button></div>
+      <div class="pggrid" id="pgWebs"></div>
+      <div id="pgPanel" hidden><div class="d-flex align-items-center gap-2 mt-3 mb-2"><h6 class="m-0" id="pgPName"></h6><button class="btn btn-sm btn-outline-secondary ms-auto" id="pgPX"><i class="bi bi-x-lg"></i> Close</button></div><div class="pgpan" id="pgPF"></div></div>
+    </div>
+
+    <div class="tab" id="t-outputs">
+      <div class="d-flex align-items-center gap-2 mb-2 flex-wrap"><h6 class="m-0">Pictures</h6><span class="hint m-0"><b>Live</b> is what the stream sends. It follows the hall in its own look, so one Next moves both.</span><button class="btn btn-sm btn-outline-primary ms-auto" id="mixAdd"><i class="bi bi-plus-lg"></i> Add a picture (mix)</button></div>
+      <div class="mxgrid" id="outMix"></div>
+      <div class="row g-3 mt-1">
+        <div class="col-xl-6"><section class="setsec"><header><i class="bi bi-signpost-split"></i><div><h6>Where each picture goes</h6><p>The stream, the recording and every display can have its own.</p></div></header><div id="outWhere"></div><p class="hint mb-0 mt-2" id="ndiSt"></p></section></div>
+        <div class="col-xl-6">
+          <section class="setsec" id="outHolds"><header><i class="bi bi-easel"></i><div><h6>Screens for Live</h6><p>What the viewers see before, between and after. The hall is not changed.</p></div><button class="btn btn-sm btn-outline-primary ms-auto" id="holdAdd"><i class="bi bi-plus-lg"></i> Add</button></header><div class="holdlist"></div></section>
+          <section class="setsec"><header><i class="bi bi-phone"></i><div><h6>Remote control</h6><p>A phone, a tablet or a Stream Deck on the same network.</p></div></header><div id="remBox"></div></section>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab" id="t-design">
+      <div class="dg" id="dgWork">
+        <aside class="dgside"><div class="d-flex gap-1 mb-2"><button class="btn btn-sm btn-primary flex-fill" id="dgNew"><i class="bi bi-plus-lg"></i> New</button><button class="btn btn-sm btn-outline-secondary" id="dgImp" title="Bring in a graphic from a file"><i class="bi bi-upload"></i></button><input type="file" id="dgFile" accept=".json,application/json" hidden></div><div id="dgList"></div></aside>
+        <div class="dgmain"><div class="dgbar"><b id="dgTitle"></b><small id="dgSaved" class="text-body-secondary"></small>
+            <div class="btn-group btn-group-sm" id="dgAdd"><button class="btn btn-outline-secondary" data-t="text"><i class="bi bi-type"></i> Text</button><button class="btn btn-outline-secondary" data-t="box"><i class="bi bi-square-fill"></i> Shape</button><button class="btn btn-outline-secondary" data-t="img"><i class="bi bi-image"></i> Picture</button><button class="btn btn-outline-secondary" data-t="video" title="Video"><i class="bi bi-film"></i></button><button class="btn btn-outline-secondary" data-t="clock" title="Clock"><i class="bi bi-clock"></i></button><button class="btn btn-outline-secondary" data-t="count" title="Countdown"><i class="bi bi-stopwatch"></i></button><button class="btn btn-outline-secondary" data-t="ticker" title="Ticker"><i class="bi bi-text-indent-left"></i></button></div>
+            <div class="btn-group btn-group-sm ms-auto"><button class="btn btn-outline-secondary" id="dgUndo" title="Undo (Ctrl+Z)"><i class="bi bi-arrow-counterclockwise"></i></button><button class="btn btn-outline-secondary" id="dgRedo" title="Redo (Ctrl+Y)"><i class="bi bi-arrow-clockwise"></i></button></div><button class="btn btn-sm btn-outline-primary" id="dgPlay" title="Play the way in and the way out"><i class="bi bi-play-fill"></i> Play</button>
+            <div class="btn-group btn-group-sm"><button class="btn btn-outline-secondary" id="dgDup" title="Make a copy of this graphic"><i class="bi bi-copy"></i></button><button class="btn btn-outline-secondary" id="dgExp" title="Save it as a file (for the other church's app, or to keep)"><i class="bi bi-download"></i></button><button class="btn btn-outline-danger" id="dgDel" title="Delete this graphic"><i class="bi bi-trash"></i></button></div></div>
+          <div class="dgcanvas" id="dgCanvas" tabindex="0"><div id="dgArt"><div id="dgStage"></div><div id="dgSafe"></div><i id="dgGx" class="dgg v" style="display:none"></i><i id="dgGy" class="dgg h" style="display:none"></i><div id="dgFrame" style="display:none"><b data-h="tl"></b><b data-h="t"></b><b data-h="tr"></b><b data-h="l"></b><b data-h="r"></b><b data-h="bl"></b><b data-h="b"></b><b data-h="br"></b></div></div></div>
+          <div class="dgunder"><section><h6>Layers</h6><div id="dgLayers"></div></section><section><h6>When each comes in</h6><div id="dgTime"></div></section><section><h6>Its words now</h6><div id="dgWords"></div>
+            <div class="btn-row"><button class="btn btn-sm btn-outline-primary" id="dgPv"><i class="bi bi-eye"></i> Preview</button><button class="btn btn-sm btn-danger" id="dgOut"><i class="bi bi-play-fill"></i> Out</button><button class="btn btn-sm btn-outline-secondary" id="dgUpd" title="It is up now: change its words where it is"><i class="bi bi-arrow-repeat"></i> Update</button><button class="btn btn-sm btn-outline-secondary" id="dgHide"><i class="bi bi-eye-slash"></i> Hide</button><button class="btn btn-sm btn-outline-secondary" id="dgRd" title="Add to the rundown"><i class="bi bi-list-ol"></i></button></div></section></div></div>
+        <aside class="dgprops" id="dgProps"></aside>
+      </div>
     </div>
 
     <div class="tab" id="t-checks">
@@ -224,7 +302,7 @@
       <div class="pob" data-sec="cams"></div>
       <div class="d-flex align-items-center gap-2 mb-2"><h6 class="m-0">Your cameras</h6><span class="hint m-0">Click one to pick it: <b>Out</b> above sends it full screen (<b>V</b> puts it in Preview).</span><button id="camAdd" class="btn btn-sm btn-outline-primary ms-auto"><i class="bi bi-plus-lg"></i> Add a camera</button></div>
       <div id="camList"></div>
-      <section class="setsec mt-3"><header><i class="bi bi-usb-symbol"></i><div><h6>Cameras on this computer</h6><p>USB cameras, capture cards (HDMI / SDI), NDI (through NDI Webcam Input) and virtual cameras. <b>Test</b> shows the picture.</p></div><button class="btn btn-sm btn-outline-secondary ms-auto" id="camDevRef"><i class="bi bi-arrow-clockwise"></i> Refresh</button></header>
+      <section class="setsec mt-3"><header><i class="bi bi-usb-symbol"></i><div><h6>Cameras on this computer</h6><p>USB cameras, capture cards (HDMI / SDI) and virtual cameras. NDI and network cameras (RTSP, SRT, RTMP): press <b>Add a camera</b>. <b>Test</b> shows the picture.</p></div><button class="btn btn-sm btn-outline-secondary ms-auto" id="camDevRef"><i class="bi bi-arrow-clockwise"></i> Refresh</button></header>
         <div id="camDevs"></div></section>
     </div>
 
@@ -465,12 +543,16 @@
               <button class="btn btn-sm btn-danger" id="recProgGo"><i class="bi bi-record-fill"></i> Record</button>
               <button class="btn btn-sm btn-outline-secondary" id="recProgPause" disabled title="Pause / resume"><i class="bi bi-pause-fill"></i></button>
               <div class="recstate" id="recProgState"></div>
-              <div class="ms-auto d-flex gap-1"><select id="recProgSnd" class="form-select form-select-sm" title="Sound: the mixer feed is best (Audio)"></select><select id="recProgQ" class="form-select form-select-sm w-auto"><option value="2160">4K</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select></div>
+              <div class="ms-auto d-flex gap-1"><select id="recMix" class="form-select form-select-sm" title="Which picture is recorded (Outputs)"></select><select id="recProgSnd" class="form-select form-select-sm" title="Sound: the mixer feed is best (Audio)"></select><select id="recProgQ" class="form-select form-select-sm w-auto"><option value="2160">4K</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select></div>
             </div>
             <p class="hint mt-2 mb-0">The Program at the size set in <b>Settings › Program output</b>, with the sound you pick. (Mac: if a list of windows comes up, pick the <b>Output</b> window.)</p>
           </section>
           <section class="setsec"><header><i class="bi bi-camera-reels"></i><div><h6>Single recordings</h6><p>A camera, a screen, or a sound input, each in its own file (e.g. the pulpit camera for the sermon video).</p></div><button class="btn btn-sm btn-outline-primary ms-auto" id="recAddIso"><i class="bi bi-plus-lg"></i> Add a single recording</button></header>
             <div id="recIsos"></div>
+          </section>
+          <section class="setsec"><header><i class="bi bi-arrow-counterclockwise"></i><div><h6>Replay</h6><p>The last seconds of the stream's picture, ready to play again.</p></div><label class="form-check form-switch m-0 ms-auto"><input class="form-check-input" type="checkbox" id="rpOn"><span class="form-check-label">On</span></label></header>
+            <div class="d-flex gap-2 align-items-center flex-wrap"><button class="btn btn-sm btn-primary" data-rp="10"><i class="bi bi-arrow-counterclockwise"></i> Last 10 s</button><button class="btn btn-sm btn-primary" data-rp="15">Last 15 s</button><button class="btn btn-sm btn-primary" data-rp="30">Last 30 s</button><button class="btn btn-sm btn-outline-primary" data-rp="120">Last 2 min</button><span class="hint m-0" id="rpSt"></span></div>
+            <p class="hint mb-0 mt-2">It is saved in Videos and goes to Preview: <b>Take</b> plays it. To cut a part out of a recording (the sermon, a song), press <b>Clip</b> beside it.</p>
           </section>
         </div>
         <div class="col-xl-5">
@@ -489,21 +571,25 @@
       </div>
       <div class="row g-3">
         <div class="col-xl-7">
-          <section class="setsec"><header><i class="bi bi-display"></i><div><h6>Program</h6><p>The hall screen as the hall sees it (the Output window), with the sound you pick: what the viewers see and hear.</p></div></header>
-            <div class="recpv"><video id="stPv" muted playsinline></video><div id="stPvNone"><i class="bi bi-broadcast"></i><span>The Program shows here while it is live</span></div></div>
+          <section class="setsec"><header><i class="bi bi-display"></i><div><h6>What the viewers get</h6><p>The picture and the sound you pick. Live follows the hall in its own look: change it on <b>Outputs</b>.</p></div></header>
+            <div class="recpv"><iframe id="stPvF" title="What the viewers get"></iframe><video id="stPv" muted playsinline></video><div id="stPvNone"><i class="bi bi-broadcast"></i><span>The Program shows here while it is live</span></div></div>
             <div class="d-flex align-items-center gap-2 mt-2 flex-wrap">
+              <select id="stMix" class="form-select form-select-sm w-auto" title="Which picture is streamed (Outputs)"></select>
               <select id="stSnd" class="form-select form-select-sm w-auto" title="Sound: the mixer feed is best (Audio)"></select>
               <select id="stQ" class="form-select form-select-sm w-auto" title="Picture size"><option value="2160">4K</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select>
               <select id="stCpu" class="form-select form-select-sm w-auto" title="How hard the computer works on the picture"><option value="veryfast">Best picture</option><option value="superfast">Balanced</option><option value="ultrafast">Lightest on the computer</option></select>
+              <select id="stEnc" class="form-select form-select-sm w-auto" title="What makes the video: a graphics chip keeps the computer free"></select>
+              <label class="input-group input-group-sm w-auto" title="Empty = the right one for the size"><input id="stVk" type="number" min="0.3" max="51" step="0.5" class="form-control" style="width:74px" placeholder="auto"><span class="input-group-text">Mbps</span></label>
               <span class="hint" id="stQHint"></span>
             </div>
-            <p class="hint mt-2 mb-0">The Program at the size set in <b>Settings › Program output</b>, with its own sound (videos, music) and the sound input you pick (the mixer feed is best). (Mac: if a list of windows comes up, pick the <b>Output</b> window.)</p>
+            <div class="d-flex gap-4 mt-2 flex-wrap"><label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="stAuto"><span class="form-check-label">Lower the quality by itself when the internet is too slow</span></label><label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="stRec"><span class="form-check-label">Record while live</span></label></div>
+            <p class="hint mt-2 mb-0">At the size set in <b>Settings › Program output</b>. Sound: <b>Master</b> (Audio) has the videos, the music and every input set to M. (Mac: a list of windows comes up. For the hall picture, pick the <b>Output</b> window; for Live, first press <b>Open in a window</b> on Outputs, then pick <b>Live - Output</b>.)</p>
             <p class="hint mt-1 mb-0" id="stFF"></p>
           </section>
         </div>
         <div class="col-xl-5">
           <section class="setsec"><header><i class="bi bi-cast"></i><div><h6>Where it goes</h6><p>Every destination that is on goes live together. The stream keys stay on this computer.</p></div>
-              <select class="form-select form-select-sm w-auto ms-auto" id="stAdd"><option value="">+ Add…</option><option value="youtube">YouTube</option><option value="facebook">Facebook</option><option value="twitch">Twitch</option><option value="custom">Other (RTMP)</option></select></header>
+              <select class="form-select form-select-sm w-auto ms-auto" id="stAdd"><option value="">+ Add…</option><option value="youtube">YouTube</option><option value="ytbackup">YouTube backup server</option><option value="facebook">Facebook</option><option value="twitch">Twitch</option><option value="custom">Other (RTMP)</option></select></header>
             <div id="stDests"></div></section>
         </div>
       </div>
@@ -522,10 +608,12 @@
         <header><i class="bi bi-sliders2-vertical"></i><div><h6>Master: what goes live</h6><p>Everything the stream and the recording send passes through Master, like the master fader in vMix or OBS: the Program's own sound (videos and music) and every input below set to <b>M</b>, such as the mixer's feed with the mics, piano, band, guitar and bass.</p></div><button class="btn btn-sm btn-outline-primary ms-auto" id="mstCheck"><i class="bi bi-activity"></i> Check the levels</button></header>
         <div class="mstrip mst-main"><b><i class="bi bi-broadcast"></i> Master</b><button class="btn btn-sm btn-outline-secondary" id="mstMute"><i class="bi bi-volume-up-fill"></i> Mute</button><input type="range" class="form-range" id="mstVol" min="-60" max="10" step="0.5" value="0"><span class="afv" id="mstVolT">0 dB</span><div class="ameter" id="mstMeter"><i class="lv"></i><b class="pk"></b><span class="qz"></span></div></div>
         <div class="mstrip"><b><i class="bi bi-film"></i> Videos and music</b><button class="btn btn-sm btn-outline-secondary" id="prgMute"><i class="bi bi-volume-up-fill"></i> Mute</button><input type="range" class="form-range" id="prgVol" min="-60" max="10" step="0.5" value="0"><span class="afv" id="prgVolT">0 dB</span><div class="ameter" id="prgMeter"><i class="lv"></i><b class="pk"></b><span class="qz"></span></div></div>
+        <div class="d-flex align-items-center gap-3 mt-2 flex-wrap"><div class="lufs"><b id="mstLufs">–</b><small>LUFS<br>loudness</small></div><span class="hint m-0" id="mstLufsT"></span>
+          <label class="input-group input-group-sm w-auto ms-auto" title="When an input set to Voice (its Sound button) speaks, the music and videos go down on the stream"><span class="input-group-text">Music under voices</span><select id="mstDuck" class="form-select form-select-sm"><option value="0">Stays the same</option><option value="6">A little lower</option><option value="12">Lower</option><option value="20">Much lower</option></select></label></div>
         <p class="hint mt-2 mb-0"><span id="mstSt"></span> Aim for the Master meter in the green and yellow while the band plays, never red. The hall speakers are not changed by Master: it is only what goes live. Mixer: send its livestream / aux mix into this computer (USB audio interface or line in), add it below and press <b>M</b>.</p>
       </section>
       <section class="setsec">
-        <header><i class="bi bi-soundwave"></i><div><h6>Sound coming in</h6><p>A meter for each input, and a warning on every page when one that is watched has no sound.</p></div><button class="btn btn-sm btn-outline-primary ms-auto" id="audAdd"><i class="bi bi-plus-lg"></i> Add an audio input</button></header>
+        <header><i class="bi bi-soundwave"></i><div><h6>Sound coming in</h6><p>A meter for each input, and a warning on every page when one that is watched has no sound.</p></div><button class="btn btn-sm btn-outline-secondary ms-auto" id="netAud" title="The sound of an NDI or network camera"><i class="bi bi-broadcast-pin"></i> From a network camera</button><button class="btn btn-sm btn-outline-primary" id="audAdd"><i class="bi bi-plus-lg"></i> Add an audio input</button></header>
         <div class="d-flex flex-wrap gap-2 mb-3">
           <label class="input-group input-group-sm w-auto"><span class="input-group-text">No sound means quieter than</span><select id="audQuiet" class="form-select form-select-sm"><option value="-60">-60 dB (almost nothing)</option><option value="-50">-50 dB (very quiet)</option><option value="-40">-40 dB (quiet)</option><option value="-30">-30 dB (soft)</option></select></label>
           <label class="input-group input-group-sm w-auto"><span class="input-group-text">for</span><input id="audSec" type="number" min="2" max="600" class="form-control form-control-sm" style="width:70px"><span class="input-group-text">seconds</span></label>
@@ -559,6 +647,7 @@
         <a href="#designs"><i class="bi bi-palette"></i> Designs</a>
         <a href="#set-keys"><i class="bi bi-keyboard"></i> Shortcuts</a>
         <a href="#share"><i class="bi bi-broadcast"></i> Share</a>
+        <a href="#set-backup"><i class="bi bi-archive"></i> Backup</a>
       </nav>
 
       <section class="setsec" id="set-church">
@@ -596,7 +685,10 @@
           <div class="form-check form-switch m-0 align-self-end"><input class="form-check-input" type="checkbox" id="setEven" checked><label class="form-check-label" for="setEven" title="The app measures each video and song once, then turns the quiet ones up and the loud ones down, so the hall, the stream and the recording do not jump in volume. Each item's own volume slider still works on top.">Even out the sound: videos and music at about the same loudness</label></div>
           <div class="form-check form-switch m-0 align-self-end"><input class="form-check-input" type="checkbox" id="setPvEmpty" checked><label class="form-check-label" for="setPvEmpty" title="After Take, Preview is emptied of the words / verse / slide / graphic that went out, so nothing old can go out again by mistake with the next cue.">Empty Preview after Take</label></div>
           <label>Program size <select id="setProgQ" class="form-select form-select-sm"><option value="2160">4K (3840 × 2160)</option><option value="1080">1080p Full HD (1920 × 1080)</option><option value="720">720p (1280 × 720)</option></select></label>
+          <label>Pictures a second <select id="setFps" class="form-select form-select-sm"><option value="30">30 (best for most services)</option><option value="60">60 (smoother; twice the work and a faster upload)</option></select></label>
+          <label>Video made by <span class="input-group input-group-sm"><select id="setEnc" class="form-select form-select-sm"></select><button class="btn btn-outline-secondary" id="encAgain" title="Look for graphics chips again (after a driver update)"><i class="bi bi-arrow-clockwise"></i></button></span></label>
         </div>
+        <p class="hint mt-2 mb-0" id="encSt"></p>
         <p class="hint mb-0">Like OBS or vMix: whatever is in Program goes to the stream, the recording and every hall screen (a rundown cue set for some screens only stays on those screens). 4K needs a strong computer and about 25 Mbps upload; Facebook and Twitch take up to 1080p. Windows: the app makes the Program itself, nothing to pick. Mac: pick the Output window if asked.</p>
       </section>
 
@@ -662,6 +754,16 @@
         <div class="keylist" id="keyList"></div>
       </section>
 
+      <section class="setsec" id="set-backup">
+        <header><i class="bi bi-archive"></i><div><h6>Backup</h6><p>Everything you made, in one file: to keep, or to move to another computer.</p></div></header>
+        <div class="d-flex gap-3 flex-wrap align-items-center" id="bkParts"></div>
+        <div class="input-group input-group-sm mt-2" style="max-width:560px"><span class="input-group-text">Name</span><input id="bkName" class="form-control" maxlength="80"><button class="btn btn-primary" id="bkGo"><i class="bi bi-archive"></i> Make a backup</button></div>
+        <div id="bkJob" class="mt-2" hidden><div class="progress" style="height:8px"><div class="progress-bar"></div></div><small class="hint"></small></div>
+        <div class="bklist mt-3" id="bkList"></div>
+        <div class="d-flex gap-2 mt-2"><button class="btn btn-sm btn-outline-secondary" id="bkUp"><i class="bi bi-upload"></i> Bring in a backup file</button><button class="btn btn-sm btn-outline-secondary" id="bkDir"><i class="bi bi-folder2-open"></i> Open the folder</button><input type="file" id="bkFile" accept=".zip" hidden></div>
+        <p class="hint mb-0 mt-2">Keep a copy on a USB stick or another computer. A backup can hold camera passwords: do not share it. The settings alone are also kept once a day, for 14 days.</p>
+      </section>
+
       <section class="setsec" id="share">
         <header><i class="bi bi-broadcast"></i><div><h6>Share with the livestream</h6><p>vMix / OBS on another computer reads the lyrics, verse and slides from here.</p></div></header>
         <div class="toolbar"><button class="btn btn-sm btn-primary" id="shareOn">Share</button> <span class="hint m-0" id="shareState"></span></div>
@@ -674,10 +776,16 @@
 </div>
 <script src="vendor/sweetalert2.all.min.js"></script>
 <script src="common.js"></script>
+<script src="mixes.js"></script>
+<script src="gfxdraw.js"></script>
 <script src="gfx/overlays/shared/hymn-feed.js"></script>
 <script src="lyrics.js"></script>
 <script src="bible.js"></script>
 <script src="designs.js"></script>
+<script src="designer.js"></script>
+<script src="pump.js"></script>
+<script src="extras.js"></script>
+<script src="studio.js"></script>
 <script src="control.js"></script>
 </body>
 </html>

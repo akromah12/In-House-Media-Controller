@@ -111,6 +111,8 @@
     : m.type === 'bible' ? (m.follow ? 'Bible: follows BibleShow' : 'Bible: ' + (m.ref || '')) + (m.layout === 'lt' ? ' (lower third)' : '')
     : m.type === 'announce' ? 'Announcement: ' + ((m.fields || {}).headline || '')
     : m.type === 'screen' ? 'Graphic: ' + (m.label || m.name)
+    : m.type === 'own' ? 'Design: ' + m.label
+    : m.type === 'plug' ? 'Plug-in: ' + m.label : m.type === 'web' ? 'Web page: ' + m.label
     : m.type === 'slide' ? m.deck + ': slide ' + (m.index + 1) + ' of ' + m.count
     : m.type === 'cam' ? 'Camera: ' + camDesc(m) : m.type;
 
@@ -142,10 +144,10 @@
     if (s.preview.music) { mstart(s, s.preview.music); s.preview.music = null; }
     s.preview.ov.forEach((o, i) => { if (o) { s.program.ov[i] = o; s.program.ovLast[i] = o; s.preview.ov[i] = null; } });
     if (s.preview.to && s.preview.to.length) s.__to = { to: s.preview.to, all: scrIds() };   // a rundown cue for some screens only
-    s.preview.to = null;
+    s.preview.to = null; s.preview.dest = null;
     if (cut === true) s.tcut = Date.now();                          // Take with a cut, this once
     else if (trK(s) === 'stinger') s.fx = { kind: 'stinger', id: Date.now() };
-  });
+  }, { take: true });
   const clearMain = () => APP.change(s => { s.program.main = null; if (trK(s) === 'stinger') s.fx = { kind: 'stinger', id: Date.now() }; });
   const TRANS = [['cut', 'Cut'], ['fade', 'Fade'], ['dip', 'Dip to black'], ['slide', 'Slide'], ['zoom', 'Zoom'], ['wipe', 'Wipe'], ['stinger', 'Stinger']];
   const trSet = (k, ms) => APP.change(s => { const t = Object.assign({ k: 'fade', ms: 600 }, s.settings.trans || {}); if (k) t.k = k; if (ms) t.ms = ms; s.settings.trans = t; });
@@ -186,7 +188,7 @@
   let songs = [], libs = [], liveText = '';
   function short(id) { id = String(id || ''); return id.includes('/') ? id.slice(id.lastIndexOf('/') + 1) : id; }
   function libOf(id) { id = String(id || ''); return id.includes('/') ? id.slice(0, id.indexOf('/')) : ''; }
-  const reparse = (L, two) => { const p = LYR.parse(liveText, { two }); return { items: p.items, credit: p.credit, index: L.index != null ? Math.min(L.index, p.items.length - 1) : null }; };
+  const reparse = (L, two) => { const p = LYR.parse(liveText, { two }); return { items: p.items, credit: p.credit, notes: p.notes, index: L.index != null ? Math.min(L.index, p.items.length - 1) : null }; };
   async function loadSongs() {
     let r = {};
     try { r = await (await fetch('/__songs', { cache: 'no-store' })).json(); } catch (e) {}
@@ -235,7 +237,7 @@
     try { const r = await fetch('/__song?name=' + encodeURIComponent(name), { cache: 'no-store' }); if (!r.ok) throw 0; t = await r.text(); } catch (e) { $('#lyNow').textContent = 'Could not open ' + name + '.'; return; }
     liveText = t;
     const p = LYR.parse(t, { two: APP.state.settings.two !== false });
-    await APP.change(s => { s.live = { song: name, items: p.items, credit: p.credit, index: null, on: true }; });
+    await APP.change(s => { s.live = { song: name, items: p.items, credit: p.credit, notes: p.notes, index: null, on: true }; });
   }
   // the open song's lines: click = on the screen now
   function drawLines(s) {
@@ -533,7 +535,7 @@
   $('#kjQ').onkeydown = async e => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(kjT); const ref = /\d/.test($('#kjQ').value); await kjFind(); if (!ref) { const f = $('#kjList .it'); if (f) f.click(); } } if (e.key === 'Escape') $('#kjQ').blur(); e.stopPropagation(); };
   // ↓ ↑ on a built-in verse: the next / previous verse (on the hall screen if one is up there, else in Preview)
   const verseStep = n => {
-    const s = APP.state, where = s.program.main && s.program.main.type === 'bible' && s.program.main.at ? 'program' : s.preview.main && s.preview.main.type === 'bible' && s.preview.main.at ? 'preview' : null;
+    const s = Object.assign({}, APP.state, { program: APP.now() }), where = s.program.main && s.program.main.type === 'bible' && s.program.main.at ? 'program' : s.preview.main && s.preview.main.type === 'bible' && s.preview.main.at ? 'preview' : null;
     if (!where) return false;
     const at = s[where].main.at;
     BIBLE.step({ book: at.book, c: at.c, v: at.v }, n).then(v => { if (v) APP.change(t => { t[where].main = verseMain(v); if (where === 'program') t.preview.main = verseMain(v); }); });
@@ -632,7 +634,7 @@
   $('#ltUpd').onclick = () => {
     if (!ltEdit) return;
     const x = Object.assign(ltFromForm(), { id: ltEdit });
-    APP.change(s => { const i = s.ltList.findIndex(y => y.id === ltEdit); if (i < 0) return; const old = ltObj(s.ltList[i]); s.ltList[i] = x; ovSwap(s, old, ltObj(x)); });
+    APP.change(s => { const i = s.ltList.findIndex(y => y.id === ltEdit); if (i < 0) return; const old = ltObj(s.ltList[i]); s.ltList[i] = x; ovSwap(s, old, ltObj(x)); }, { raw: true });
     toast('Updated: ' + ltLabel(x)); ltEditSet(null);
   };
   $('#ltNew').onclick = () => ltEditSet(null);
@@ -685,7 +687,7 @@
   const OVNAME = { lt: 'Lower third', ticker: 'Ticker', bug: 'Logo bug', spin: 'Spinning logo' };
   const OVDEF = { lt: 1, ticker: 2, bug: 3, spin: 4 };
   const ovCh = sec => store.get('ov.' + sec, OVDEF[sec]);            // which overlay a section uses (1-4)
-  const ovDesc = o => !o ? '' : o.kind === 'lt' ? (({ speaker: 'Speaker', photo: 'Speaker', program: 'Program', upnext: 'Up Next', custom: 'Custom' })[o.lt.kind] || '') + ': ' + Object.values(o.lt.fields).filter(v => v && v !== '-').slice(0, 2).join(' · ')
+  const ovDesc = o => !o ? '' : o.kind === 'lt' && ['plug', 'web'].includes(o.lt.kind) ? o.lt.name : o.kind === 'lt' ? (({ speaker: 'Speaker', photo: 'Speaker', program: 'Program', upnext: 'Up Next', custom: 'Custom' })[o.lt.kind] || '') + ': ' + Object.values(o.lt.fields).filter(v => v && v !== '-').slice(0, 2).join(' · ')
     : o.kind === 'ticker' ? o.items.split('\n')[0] : o.kind === 'bug' ? (o.src ? decodeURIComponent(o.src.split('/').pop()) : 'church logo') : '';
   const ovItem = sec => sec === 'lt' ? ltItem($('#ltKind').value) : sec === 'ticker' ? tkItem() : sec === 'bug' ? Object.assign({ kind: 'bug' }, clone(APP.state.settings.bug)) : { kind: 'spin' };
   const ovNeed = sec => { tab(sec); toast('Type the ticker lines first', 'info'); };
@@ -1047,7 +1049,7 @@
   function applyEdits() {
     decks = rawDecks.map(d => { const e = edOf(null, d.name), hide = e.hide || [], all = allOf(d); return { name: d.name, title: e.title || d.name, all, hide, slides: all.filter(f => !hide.includes(f)) }; });
   }
-  const slideOf = (d, i) => ({ type: 'slide', deck: d.name, index: i, file: d.slides[i], count: d.slides.length });
+  const slideOf = (d, i) => ({ type: 'slide', deck: d.name, index: i, file: d.slides[i], count: d.slides.length, nx: d.slides[i + 1] });
   const slideUrl = (d, f) => '/__slide/' + encodeURIComponent(d) + '/' + encodeURIComponent(f);
   async function loadDecks() {
     try { rawDecks = ((await (await fetch('/__pres', { cache: 'no-store' })).json()).decks) || []; } catch (e) { rawDecks = []; }
@@ -1148,6 +1150,7 @@
     const i = wrap ? (at + n + N) % N : Math.max(0, Math.min(N - 1, at + n));
     s[where].main = slideOf(d, i);
     if (where === 'program' && s.preview.main && s.preview.main.type === 'slide' && s.preview.main.deck === d.name) s.preview.main = slideOf(d, Math.min(N - 1, i + 1));   // Preview: the next slide
+    s.preview.dest = null;
   });
 
   // ---------- the slide controls: what is on the hall screen and what comes next, first / previous / next / last,
@@ -1307,7 +1310,7 @@
   APP.onState(s => { $('#lyAutoBox').style.display = s.settings.lyrics === 'ld' ? 'none' : ''; });
 
   // ---------- program rundown: cues made from Preview; Next = the next cue to Preview, Go = Take
-  const rdIcon = c => { const m = c.main; if (!m && c.music) return 'music-note-list'; if (!m && c.bg && c.bg.kind === 'video') return 'film'; return m ? ({ lyrics: 'music-note-beamed', bible: 'book', slide: 'easel2', announce: 'megaphone', screen: 'window-fullscreen', cam: 'camera-video' })[m.type] || 'collection-play'
+  const rdIcon = c => { const m = c.main; if (!m && c.music) return 'music-note-list'; if (!m && c.bg && c.bg.kind === 'video') return 'film'; return m ? ({ lyrics: 'music-note-beamed', bible: 'book', slide: 'easel2', announce: 'megaphone', screen: 'window-fullscreen', own: 'brush', cam: 'camera-video' })[m.type] || 'collection-play'
     : (c.ov || []).some(Boolean) ? ({ lt: 'person-badge', ticker: 'newspaper', bug: 'stars', spin: 'stars' })[(c.ov || []).find(Boolean).kind] : c.bg ? 'image' : 'dot'; };
   const rdDesc = c => [c.main ? what(c.main) : '', ...(c.ov || []).map((o, i) => o ? (c.lt && !c.at ? (LTKN[c.lt.kind] || 'Lower third') + ' (its overlay)' : 'Overlay ' + (i + 1) + ': ' + OVNAME[o.kind]) : '').filter(Boolean), c.music ? 'Music: ' + c.music.name : '', c.bg ? 'Background: ' + (c.bg.name || c.bg.kind) : ''].filter(Boolean).join(' · ');
   let rdAt = store.get('rdAt', -1), rdLive = store.get('rdLive', -1);
@@ -1317,7 +1320,7 @@
     const c = it.cue;
     const moved = [];
     if (c.song && APP.state.settings.lyrics !== 'ld' && (!APP.state.live || APP.state.live.song !== c.song)) await openSong(c.song);
-    await APP.change(s => { s.preview.to = it.to && it.to.length ? clone(it.to) : null; if (c.main || c.bg) s.preview.main = c.main ? clone(c.main) : null; if (c.bg) s.preview.bg = clone(c.bg); if (c.music) s.preview.music = clone(c.music); (c.ov || []).forEach((o, j) => { if (!o) return; const w = c.lt && !c.at ? ovCh('lt') - 1 : j, k = ovSlot(s, w, o); if (k !== w) moved.push([w, k]); s.preview.ov[k] = clone(o); }); });
+    await APP.change(s => { s.preview.to = it.to && it.to.length ? clone(it.to) : null; s.preview.dest = it.dest || null; if (c.main || c.bg) s.preview.main = c.main ? clone(c.main) : null; if (c.bg) s.preview.bg = clone(c.bg); if (c.music) s.preview.music = clone(c.music); (c.ov || []).forEach((o, j) => { if (!o) return; const w = c.lt && !c.at ? ovCh('lt') - 1 : j, k = ovSlot(s, w, o); if (k !== w) moved.push([w, k]); s.preview.ov[k] = clone(o); }); });
     moved.forEach(([w, k]) => toast('Overlay ' + (w + 1) + ' is in use: this goes on overlay ' + (k + 1), 'info'));
     drawRundown(APP.state);
   }
@@ -1363,6 +1366,7 @@
       ['Presentations (from slide 1)', decks.filter(d => d.slides.length).map(d => [d.name + ' (' + d.slides.length + ' slides)', () => ({ label: d.name, cue: { main: slideOf(d, 0) } })])],
       ['Announcements', (s.annList || []).map(f => [anLabel(f), () => ({ label: anLabel(f), cue: { main: anMain(f) } })])],
       ['Graphics', SCREENS.map(([n, t]) => [t, async () => { await scLoad(n); return { label: scName(n), cue: { main: scMain(n) } }; }])],
+      ['My designs', ((window.IH && window.IH.ownAll && window.IH.ownAll()) || []).map(x => [x.name, () => IH.ownCue(x)])],
       ['Videos', vItems().map(v => [v.name, () => ({ label: v.name, cue: { bg: vBg(v) } })])],
       ['Cameras', [...picCams().map(c => [c.name + ' (full screen)', () => ({ label: c.name, cue: { main: camMainOf('full', [c.id]) } })]), ...(picCams().length ? LAYS.filter(l => l[0] !== 'full').map(l => ['Layout: ' + l[1], () => { const m = camMainOf(l[0], camSlots()); return { label: camDesc(m), cue: { main: m } }; }]) : [])]],
       ['Music', mItems().map(m => [m.name, () => ({ label: m.name, cue: { music: m } })])],
@@ -1473,6 +1477,7 @@
   function rdBtns(it) {
     const multi = scrAll().length > 1, to = (it.to || []).filter(id => scrIds().includes(id));
     return '<button data-a="pv" class="rd-p" title="To Preview">P</button><button data-a="go" class="rd-go" title="Out now"><i class="bi bi-play-fill"></i></button><button data-a="hide" class="rd-h" title="Take it off the screen">H</button>'
+      + `<button data-a="dest" class="rd-dest${it.dest ? ' some' : ''}" title="Where this cue goes: as picked beside Take, In House, Live or Both (click to change)">${({ hall: 'In House', live: 'Live', both: 'Both' })[it.dest] || 'As picked'}</button>`
       + (multi ? `<button data-a="to" class="rd-to${to.length ? ' some' : ''}" title="Which screens: ${esc(to.length ? to.map(scrName).join(', ') : 'all screens')}"><i class="bi bi-display"></i> ${esc(to.length ? to.map(scrName).join(', ') : 'All')}</button>` : '');
   }
   // H: what this cue put out comes off (only on its own screens; the others stay as they are)
@@ -1485,7 +1490,7 @@
       (c.ov || []).forEach((o, j) => { if (!o) return; const J = JSON.stringify(o), k = s.program.ov.findIndex(p => p && JSON.stringify(p) === J); if (k >= 0) s.program.ov[k] = null; else if (s.program.ov[j] && s.program.ov[j].kind === o.kind) s.program.ov[j] = null; });
       if (c.bg && s.program.bg && (s.program.bg.src || s.program.bg.name) === (c.bg.src || c.bg.name)) { s.program.bg = { kind: 'black' }; s.vplay = null; }
       if (to.length) s.__to = { to, all: scrIds() };
-    });
+    }, it.dest ? { dest: it.dest } : {});
   }
   async function rdTo(i) {
     const it = APP.state.rundown[i]; if (!it) return;
@@ -1506,7 +1511,7 @@
     APP.change(t => { if (t.rundown[i]) { if (to.length) t.rundown[i].to = to; else delete t.rundown[i].to; } if (rdAt === i) t.preview.to = to.length ? to : null; });
   }
   function drawRundown(s) {
-    const R = s.rundown || [], key = JSON.stringify(R.map(x => [x.id, x.label, x.to || 0, x.cue])) + rdAt + '|' + rdLive + '|' + JSON.stringify(scrAll());
+    const R = s.rundown || [], key = JSON.stringify(R.map(x => [x.id, x.label, x.to || 0, x.dest || 0, x.cue])) + rdAt + '|' + rdLive + '|' + JSON.stringify(scrAll());
     if (key === rdDrawn) return; rdDrawn = key;
     const box = $('#rdList'); box.innerHTML = R.length ? '' : '<div class="empty">No cues yet. Set something up in Preview, then <b>Add Preview as a cue</b>.</div>';
     let n = 0;
@@ -1521,6 +1526,7 @@
         if (a === 'go') { await rdCue(i); return rdGo(); }
         if (a === 'hide') return rdHide(i);
         if (a === 'to') return rdTo(i);
+        if (a === 'dest') return APP.change(t => { const x = t.rundown[i], n = { '': 'hall', hall: 'live', live: 'both', both: '' }[x.dest || '']; if (n) x.dest = n; else delete x.dest; if (rdAt === i) t.preview.dest = n || null; });
         if (a === 'ed') return rdEdit(i);
         APP.change(t => { const L = t.rundown, j = a === 'up' ? i - 1 : i + 1; if (a === 'x') L.splice(i, 1); else if (j >= 0 && j < L.length) [L[i], L[j]] = [L[j], L[i]]; });
       };
@@ -1562,7 +1568,7 @@
   // an item changed (Update): where the old one is up (Preview or the hall screen), the new one takes its place
   function ovSwap(s, old, nu) {
     const j = JSON.stringify(old);
-    ['program', 'preview'].forEach(w => s[w].ov.forEach((o, i) => { if (o && JSON.stringify(o) === j) { s[w].ov[i] = clone(nu); if (w === 'program') s.program.ovLast[i] = clone(nu); } }));
+    APP.everywhere(s, p => (p.ov || []).forEach((o, i) => { if (o && JSON.stringify(o) === j) { p.ov[i] = clone(nu); if (p.ovLast) p.ovLast[i] = clone(nu); } }));
   }
   // a rundown cue for a lower third; at = its overlay (1-8), 0 = the Lower third section's overlay
   const ltCue = (x, at) => {
@@ -1637,7 +1643,8 @@
   // what kind of form a cue has
   function rdKind(it) {
     if (it.head) return 'head';
-    const c = it.cue || {};
+    const c = it.cue || {}, o1 = (c.ov || []).find(Boolean);
+    if ((c.main && c.main.type === 'own' || !c.main && o1 && o1.kind === 'lt' && o1.lt.kind === 'own') && window.IH) return 'own';
     if (c.lt || (!c.main && !c.bg && !c.music && (c.ov || []).filter(Boolean).length === 1 && (c.ov || []).find(Boolean).kind === 'lt')) return 'lt';
     if (c.main && c.main.type === 'announce' && !c.bg && !c.music) return 'announce';
     if (c.main && c.main.type === 'screen' && !c.bg && !c.music) return 'graphic';
@@ -1752,7 +1759,9 @@
     const it = APP.state.rundown[i]; if (!it) return;
     const k = rdKind(it);
     if (k === 'head') { const v = await askText('Heading', it.label); if (v) APP.change(t => { t.rundown[i].label = v; }); return; }
+    if (k === 'own') return IH.ownCueEdit(it);
     if (k === 'other') {
+      const c0 = it.cue || {}, o0 = (c0.ov || []).find(Boolean); if ((c0.main && ['plug', 'web'].includes(c0.main.type) || o0 && o0.kind === 'lt' && ['plug', 'web'].includes(o0.lt.kind)) && IH.plugCueEdit) return IH.plugCueEdit(it);
       const r = await Swal.fire({ title: it.label, text: 'Change the name, or make this cue what is in Preview now.', showCancelButton: true, showDenyButton: true,
         confirmButtonText: 'Rename', denyButtonText: 'Use what is in Preview', reverseButtons: true });
       if (r.isConfirmed) { const v = await askText('Rename', it.label); if (v) APP.change(t => { t.rundown[i].label = v; }); }
@@ -1771,8 +1780,8 @@
       const R = t.rundown, j = R.findIndex(y => y.id === it.id); if (j < 0) return;
       R[j] = Object.assign({}, R[j], { label: n.label, cue: n.cue });
       (old.ov || []).forEach(o => { if (o) { const nu = (n.cue.ov || []).find(Boolean); if (nu) ovSwap(t, o, nu); } });
-      if (old.main && n.cue.main) ['program', 'preview'].forEach(w => { if (t[w].main && JSON.stringify(t[w].main) === JSON.stringify(old.main)) t[w].main = w === 'program' ? liveMain(n.cue.main) : clone(n.cue.main); });
-    });
+      if (old.main && n.cue.main) APP.everywhere(t, p => { if (p.main && JSON.stringify(p.main) === JSON.stringify(old.main)) p.main = p === t.preview ? clone(n.cue.main) : liveMain(n.cue.main); });
+    }, { raw: true });
     toast('Saved: ' + n.label);
   }
 
@@ -2142,6 +2151,7 @@
   function liveMain(m) {
     m = clone(m);
     if (m && m.type === 'screen' && m.min && m.fields && !(m.fields.at && m.fields.at !== '-')) { m.fields.end = Date.now() + m.min * 60000; m.fields.total = m.min * 60; }
+    if (m && m.type === 'own' && m.min) m.end = Date.now() + m.min * 60000;
     return m;
   }
   async function scPreview() { await scLoad(scSel); return toPreview(scMain(scSel)); }
@@ -2172,13 +2182,13 @@
       o[k] = v;
       // what is up now follows the change (a running countdown keeps its end time)
       const m = scMain(name, s);
-      if (s.preview.main && s.preview.main.type === 'screen' && s.preview.main.name === name) s.preview.main = m;
-      if (s.program.main && s.program.main.type === 'screen' && s.program.main.name === name) {
-        const old = s.program.main.fields || {};
-        if (old.end && k !== 'min' && k !== 'at') { m.fields.end = old.end; m.fields.total = old.total; }
-        s.program.main = m;
-      }
-    });
+      APP.everywhere(s, p => {
+        if (!p.main || p.main.type !== 'screen' || p.main.name !== name) return;
+        const old = p.main.fields || {}, n = clone(m);
+        if (old.end && k !== 'min' && k !== 'at') { n.fields.end = old.end; n.fields.total = old.total; }
+        p.main = n;
+      });
+    }, { raw: true });
     box.querySelectorAll('[data-k]').forEach(i => i.onchange = () => put(i.dataset.k, i.value.trim()));
     whenWrap(box.querySelector('[data-k="at"]'), 'time24');
     box.querySelectorAll('[data-k]').forEach(i => { if (/date|day/i.test(i.dataset.k)) whenWrap(i, 'datetime'); });
@@ -2212,7 +2222,7 @@
   // arrows / PgUp / PgDn / a clicker move what is on the hall screen: slides, the built-in Bible verse, or the song's line
   // (when the hall screen shows none of those: what is in Preview)
   const move = n => {
-    const s = APP.state, pg = s.program.main, pv = s.preview.main;
+    const s = APP.state, pg = APP.now().main, pv = s.preview.main;
     if (pg && pg.type === 'slide') return step(n);
     if (pg && pg.type === 'bible' && pg.at) return verseStep(n);
     if (s.settings.lyrics !== 'ld' && s.live && (!pg || pg.type === 'lyrics')) return lineStep(n);
@@ -2227,7 +2237,7 @@
   const LAYS = [['full', 'Full screen', 'fullscreen', 1], ['pip', 'Picture in picture', 'pip', 1], ['side', 'Camera + slides / words', 'layout-split', 1],
     ['two', 'Two cameras', 'columns', 2], ['quad', 'Multiview (4 cameras)', 'grid', 4]];
   const cams = () => APP.state.settings.cams || [];
-  const hasPic = c => !!(c.dev || c.label);   // a PTZ camera can be control only (its picture goes to the mixer)
+  const hasPic = c => !!(c.dev || c.label || c.net);   // a PTZ camera can be control only (its picture goes to the mixer)
   const picCams = () => cams().filter(hasPic);
   let CL = Object.assign({ lay: 'full', slots: [], with: 'program', pos: 'br', size: 30 }, store.get('camLay', {}));
   let camSel = store.get('camSel', '');
@@ -2264,7 +2274,7 @@
   let camKey = '';
   function drawCamMulti(s) {
     const box = $('#camMulti'), C = (s.settings.cams || []).filter(hasPic), plan = APP.mvPlan(C, s);
-    const k = plan.g + '|' + plan.list.map(c => c ? c.id + c.dev + c.name : '-').join('|');
+    const k = plan.g + '|' + plan.list.map(c => c ? c.id + c.dev + c.name + JSON.stringify(c.net || 0) : '-').join('|');
     if ($('#mvGridSel') && document.activeElement !== $('#mvGridSel')) $('#mvGridSel').value = plan.g;
     if (k !== camKey) {
       camKey = k;
@@ -2275,12 +2285,13 @@
           <div class="camcap"><b>${C.indexOf(c) + 1}</b> ${esc(c.name)}${c.ptz && c.ptz.ip ? ' <i class="bi bi-joystick" title="PTZ"></i>' : ''}</div>
           <div class="cambtn"><button class="btn btn-sm btn-outline-light" data-a="pv" title="Full screen in Preview"><i class="bi bi-eye"></i></button><button class="btn btn-sm btn-danger" data-a="out" title="Full screen out now"><i class="bi bi-play-fill"></i></button></div>
         </div>`).join('')
-        : '<div class="camnone"><i class="bi bi-camera-video-off"></i><b>No cameras yet</b><span>Press <b>Add a camera</b>: a USB camera, an HDMI / SDI capture card, or a virtual camera (NDI, OBS Virtual Camera).</span></div>';
+        : '<div class="camnone"><i class="bi bi-camera-video-off"></i><b>No cameras yet</b><span>Press <b>Add a camera</b>: a USB camera, an HDMI / SDI capture card, NDI, or a network camera (RTSP, SRT).</span></div>';
       $$('#camMulti .camtile[data-id]').forEach(t => {
         const c = camById(t.dataset.id), v = t.querySelector('video');
         APP.camStream(c).then(st => { v.srcObject = st; v.play().catch(() => {}); }).catch(() => t.classList.add('off'));
       });
     }
+    $$('#camMulti .camtile[data-id]').forEach(t => { const c = camById(t.dataset.id); if (c) APP.camLook(t, c); });
     const P = s.program.main, V = s.preview.main;
     $$('#camMulti .camtile[data-id]').forEach(t => {
       const id = t.dataset.id, on = !!(P && P.type === 'cam' && P.cams.includes(id)), pv = !!(V && V.type === 'cam' && V.cams.includes(id));
@@ -2327,8 +2338,11 @@
   const CAMK = {
     usb: ['USB camera / webcam', 'webcam', 'A camera plugged into USB (PTZ cameras with USB too).'],
     capture: ['Capture card (HDMI / SDI)', 'display', 'A camera or video switcher through a capture card: Elgato Cam Link, Magewell, Blackmagic (DeckLink, UltraStudio, Web Presenter), AVerMedia and others.'],
-    ndi: ['NDI (over the network)', 'broadcast', 'An NDI camera or source on the network. Install the free NDI Tools, open <b>NDI Webcam Input</b> (Windows; on a Mac <b>NDI Virtual Input</b>) and pick the NDI source there: it then shows here as <b>NDI Webcam Video</b>. Up to 4 NDI sources this way (Video 1-4).'],
-    virtual: ['Virtual camera', 'window-stack', 'A program\'s output as a camera: OBS Virtual Camera, vMix Video, ManyCam, Camo… (IP / RTSP cameras: bring them in through OBS or NDI).'],
+    ndi: ['NDI (over the network)', 'broadcast', 'An NDI camera, computer or program on the network, with its sound. The free NDI Tools must be installed on this computer (ndi.video/tools).'],
+    url: ['Network camera (RTSP, SRT, RTMP)', 'ethernet', 'An IP camera, an encoder or a phone app that streams on the network, with its sound. The address is in the camera\'s manual, for example <code>rtsp://192.168.1.50:554/stream1</code>. An SRT sender: <code>srt://0.0.0.0:9000?mode=listener</code> waits for it here.'],
+    screen: ['A display of this computer', 'display-fill', 'Everything on one display, as a camera: a browser, a game, another program. It comes back by itself when the app starts.'],
+    win: ['A window or browser tab', 'window', 'One program\'s window (Zoom, a browser, PowerPoint). Pick it after you press Add. It has to be picked again when the app is opened again.'],
+    virtual: ['Virtual camera', 'window-stack', 'A program\'s output as a camera: OBS Virtual Camera, vMix Video, ManyCam, Camo…'],
   };
   const CAMKRE = [['ndi', /\bndi\b|newtek/i], ['capture', /hdmi|capture|cam ?link|elgato|magewell|blackmagic|decklink|ultrastudio|web presenter|avermedia|live gamer|sdi|usb3\.?0? video|uvc video|ezcap|aja|epiphan|j5create|video grabber/i],
     ['virtual', /virtual|obs|vmix|manycam|xsplit|snap camera|mmhmm|camo|epoccam|droidcam|iriun|nvidia broadcast|vcam/i], ['usb', /./]];
@@ -2371,6 +2385,7 @@
   const PTZV = { 'visca-raw': ['VISCA UDP (most cameras)', 1259], 'visca-tcp': ['VISCA TCP', 5678], 'visca-udp': ['VISCA over IP (Sony)', 52381], http: ['HTTP-CGI (PTZOptics-style)', 80] };
   const PTZBV = { fomako: 'visca-raw', ptzoptics: 'visca-raw', sony: 'visca-udp', other: 'visca-raw' };
   async function camEdit(c, pre) {
+    if (c && c.net && c.net.guest) return IH.guestEdit(c.id);
     const devs = await camDevices(), p = (c && c.ptz) || {};
     const cur = pre || (c && devs.find(d => d.deviceId === c.dev || (d.label && d.label === c.label)));
     const kind0 = (c && c.kind) || (cur ? camKind(cur.label) : 'usb');
@@ -2381,7 +2396,9 @@
         <label>Name <input id="ceName" class="form-control form-control-sm" value="${esc(c ? c.name : 'Cam ' + (cams().length + 1))}"></label>
         <label>Type <select id="ceKind" class="form-select form-select-sm">${Object.entries(CAMK).map(([k, v]) => `<option value="${k}" ${k === kind0 ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></label>
         <p class="hint" id="ceKHelp"></p>
-        <div class="row g-2"><label class="col-8">Camera on this computer <select id="ceDev" class="form-select form-select-sm"></select></label>
+        <div id="ceNet" style="display:none"><div id="ceNdiBox"><label>NDI source</label><div class="input-group input-group-sm"><select id="ceNdi" class="form-select form-select-sm"></select><button type="button" class="btn btn-outline-secondary" id="ceNdiRe" title="Look again"><i class="bi bi-arrow-clockwise"></i></button></div></div>
+          <label id="ceUrlBox">Address <input id="ceUrl" class="form-control form-control-sm" spellcheck="false" autocomplete="off" placeholder="rtsp://192.168.1.50:554/stream1" value="${esc((c && c.net && c.net.url) || '')}"></label><label id="ceScrBox">Display <select id="ceScr" class="form-select form-select-sm">${((out && out.displays) || []).map((d, i) => `<option value="${esc(d.name)}" ${c && c.net && c.net.screen === d.name ? 'selected' : ''}>${esc(d.name || 'Display ' + (i + 1))} · ${d.w}×${d.h}${d.main ? ' (this one)' : ''}</option>`).join('')}</select></label><p class="hint" id="ceNetMsg"></p></div>
+        <div class="row g-2" id="ceLocal"><label class="col-8">Camera on this computer <select id="ceDev" class="form-select form-select-sm"></select></label>
           <label class="col-4">Picture size <select id="ceRes" class="form-select form-select-sm">${Object.entries(CAMRES).map(([k, t]) => `<option value="${k}" ${k === ((c && c.res) || '1080') ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
         <label>PTZ <select id="ceBrand" class="form-select form-select-sm">${opt(PTZB, p.brand || '')}</select></label>
         <div id="cePtz" class="row g-2">
@@ -2404,7 +2421,19 @@
             + (c && c.label && !cur ? `<option value="${esc(c.dev)}" data-l="${esc(c.label)}" selected>${esc(c.label)} (not plugged in now)</option>` : '');
           if ($('#ceDev').selectedOptions[0] && $('#ceDev').selectedOptions[0].disabled) $('#ceDev').selectedIndex = [...$('#ceDev').options].findIndex(x => !x.disabled);
           $('#ceKHelp').innerHTML = CAMK[k][2];
+          const net = ['ndi', 'url', 'screen', 'win'].includes(k); $('#ceScrBox').style.display = k === 'screen' ? '' : 'none'; $('#ceNet').style.display = net ? '' : 'none'; $('#ceLocal').style.display = net ? 'none' : '';
+          $('#ceNdiBox').style.display = k === 'ndi' ? '' : 'none'; $('#ceUrlBox').style.display = k === 'url' ? '' : 'none'; $('#ceNetMsg').textContent = '';
+          if (k === 'ndi') ndiFill();
         };
+        const ndiFill = async () => {
+          const was = (c && c.net && c.net.ndi) || $('#ceNdi').value; $('#ceNdi').innerHTML = '<option value="">Looking on the network…</option>';
+          let j = {}; try { j = await (await fetch('/__ndi', { cache: 'no-store' })).json(); } catch (e) {}
+          if (!$('#ceNdi')) return;
+          const L = j.sources || []; if (was && !L.includes(was)) L.unshift(was);
+          $('#ceNdi').innerHTML = L.length ? L.map(n => `<option ${n === was ? 'selected' : ''}>${esc(n)}</option>`).join('') : '<option value="">No NDI source found</option>';
+          $('#ceNetMsg').textContent = j.found === false ? j.error || 'NDI is not on this computer.' : L.length ? '' : 'Is the source on, and on the same network? Look again in a few seconds.';
+        };
+        $('#ceNdiRe').onclick = ndiFill;
         $('#ceKind').onchange = fill; fill();
         const sync = () => { $('#cePtz').style.display = $('#ceBrand').value ? '' : 'none'; $('#cePort').placeholder = PTZV[$('#ceVia').value][1]; };
         $('#ceBrand').onchange = () => { const b = $('#ceBrand').value; if (PTZBV[b]) $('#ceVia').value = PTZBV[b]; if (b) $('#ceBase').value = b === 'sony' ? '0' : '1'; sync(); };
@@ -2412,21 +2441,27 @@
       },
       preConfirm: () => {
         const o = $('#ceDev').selectedOptions[0], brand = $('#ceBrand').value, ip = $('#ceIp').value.trim();
+        const k = $('#ceKind').value, net = k === 'ndi' ? { ndi: $('#ceNdi').value } : k === 'url' ? { url: $('#ceUrl').value.trim() } : k === 'screen' ? { screen: $('#ceScr').value } : k === 'win' ? { win: (c && c.net && c.net.win) || 'w' + Date.now().toString(36) } : null;
+        if (k === 'screen' && !net.screen) { Swal.showValidationMessage('No display was found'); return false; }
+        if (net && k === 'ndi' && !net.ndi) { Swal.showValidationMessage('Pick the NDI source'); return false; }
+        if (net && k === 'url' && !/^(rtsps?|srt|rtmps?|https?|udp|rtp):\/\/\S+$/i.test(net.url)) { Swal.showValidationMessage('The address starts with rtsp://, srt://, rtmp:// or http://'); return false; }
         if (brand && ip && !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) { Swal.showValidationMessage('Type the camera\'s IP address, like 192.168.1.50'); return false; }
-        return { name: $('#ceName').value.trim() || 'Camera', dev: o ? o.value : '', label: o ? o.dataset.l || '' : '', kind: $('#ceKind').value, res: $('#ceRes').value,
+        return { name: $('#ceName').value.trim() || 'Camera', net: net || undefined, dev: net ? '' : o ? o.value : '', label: net ? '' : o ? o.dataset.l || '' : '', kind: $('#ceKind').value, res: $('#ceRes').value,
           ptz: brand ? { brand, via: $('#ceVia').value, ip, port: +$('#cePort').value || 0, addr: +$('#ceAddr').value || 1, base: +$('#ceBase').value, ctl: +$('#ceCtl').value || 1, names: (p && p.names) || {} } : null };
       },
     });
     if (!r.isConfirmed) return;
     const id = c ? c.id : 'c' + Date.now().toString(36);
-    await APP.change(s => { s.settings.cams = s.settings.cams || []; const i = s.settings.cams.findIndex(x => x.id === id); const v = Object.assign({ id }, r.value); if (i >= 0) s.settings.cams[i] = v; else s.settings.cams.push(v); });
+    await APP.change(s => { s.settings.cams = s.settings.cams || []; const i = s.settings.cams.findIndex(x => x.id === id); const v = Object.assign({ id }, i >= 0 && s.settings.cams[i].look ? { look: s.settings.cams[i].look } : {}, r.value); if (i >= 0) s.settings.cams[i] = v; else s.settings.cams.push(v); });
+    if (r.value.net && r.value.net.win && IH.winPick) IH.winPick(id);
     if (!c) { camSel = id; store.set('camSel', id); }
     drawCams(APP.state);
   }
   function drawCamList(s) {
     const C = s.settings.cams || [];
-    $('#camList').innerHTML = C.map((c, i) => `<div class="camrow${c.id === camSel ? ' sel' : ''}" data-id="${c.id}"><b>${i + 1}</b><i class="bi bi-${(CAMK[c.kind || camKind(c.label)] || CAMK.usb)[1]}"></i><div class="flex-grow-1"><div>${esc(c.name)}</div><small class="text-body-secondary">${esc(c.label || 'the computer\'s camera')}${c.ptz ? ' · PTZ ' + esc(PTZB[c.ptz.brand] || '') + (c.ptz.ip ? ' ' + esc(c.ptz.ip) : ' (no IP yet)') : ''}</small></div>
+    $('#camList').innerHTML = C.map((c, i) => `<div class="camrow${c.id === camSel ? ' sel' : ''}" data-id="${c.id}"><b>${i + 1}</b><i class="bi bi-${(CAMK[c.kind || camKind(c.label)] || CAMK.usb)[1]}"></i><div class="flex-grow-1"><div>${esc(c.name)}</div><small class="text-body-secondary">${esc(c.net ? (c.net.guest ? 'Remote guest' : c.net.win ? 'A window of this computer' : c.net.screen ? 'Display: ' + c.net.screen : c.net.ndi ? 'NDI: ' + c.net.ndi : String(c.net.url).replace(/\/\/[^@/]*@/, '//')) : c.label || 'the computer\'s camera')}<span class="netst"></span>${c.ptz ? ' · PTZ ' + esc(PTZB[c.ptz.brand] || '') + (c.ptz.ip ? ' ' + esc(c.ptz.ip) : ' (no IP yet)') : ''}</small></div>
       <button class="btn btn-sm btn-outline-secondary" data-a="up" title="Move up" ${i ? '' : 'disabled'}><i class="bi bi-arrow-up"></i></button>
+      <button class="btn btn-sm btn-outline-secondary" data-a="look" title="Picture: colour, crop, mirror, green screen"><i class="bi bi-sliders"></i> Picture</button>
       <button class="btn btn-sm btn-outline-secondary" data-a="edit" title="Settings"><i class="bi bi-gear"></i></button>
       <button class="btn btn-sm btn-outline-danger" data-a="del" title="Remove"><i class="bi bi-trash"></i></button></div>`).join('');
   }
@@ -2437,9 +2472,10 @@
     if (!b) return;
     const id = b.closest('.camrow').dataset.id, c = camById(id);
     if (b.dataset.a === 'edit') return camEdit(c);
+    if (b.dataset.a === 'look') return window.IH.camPicture(id);
     if (b.dataset.a === 'up') return APP.change(s => { const L = s.settings.cams, i = L.findIndex(x => x.id === id); if (i > 0) L.splice(i - 1, 0, L.splice(i, 1)[0]); });
     if (b.dataset.a === 'del' && await ask('Remove ' + c.name + '?', 'It comes off the hall screen if it is up.', 'Remove'))
-      APP.change(s => { s.settings.cams = s.settings.cams.filter(x => x.id !== id); ['program', 'preview'].forEach(k => { const m = s[k].main; if (m && m.type === 'cam' && m.cams.includes(id)) s[k].main = null; }); });
+      APP.change(s => { s.settings.cams = s.settings.cams.filter(x => x.id !== id); APP.everywhere(s, p => { const m = p.main; if (m && m.type === 'cam' && m.cams.includes(id)) p.main = null; }); }, { raw: true });
   };
 
   // --- PTZ: the picked camera; hold an arrow / zoom, recall or save presets 1-8 (sent by the app to the camera, ptz.rs)
@@ -2570,6 +2606,10 @@
     audClose(inp.id);
     const o = audS[inp.id] = { key, db: -100, peak: -100, quiet: Date.now(), alert: false };
     try {
+      if (String(inp.dev || '').startsWith('net:')) {        // the sound of a network camera
+        const ctx = audCtxOn(), n = o.net = APP.netSound(ctx, inp.dev.slice(4)), ds = ctx.createMediaStreamDestination(); o.src = n.node; o.src.connect(ds); o.stream = ds.stream;
+        o.an = ctx.createAnalyser(); o.an.fftSize = 2048; o.buf = new Float32Array(o.an.fftSize); o.src.connect(o.an); return;
+      }
       const devs = await navigator.mediaDevices.enumerateDevices();
       const d = devs.find(x => x.kind === 'audioinput' && x.deviceId === inp.dev) || devs.find(x => x.kind === 'audioinput' && x.label && x.label === inp.label);
       const a = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };   // the real level, not "cleaned up"
@@ -2588,7 +2628,7 @@
   }
   function audClose(id) {
     const o = audS[id]; if (!o) return;
-    try { if (o.el) { o.el.pause(); o.el.srcObject = null; } if (o.src) o.src.disconnect(); if (o.split) o.split.disconnect(); if (o.stream) o.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    try { if (o.el) { o.el.pause(); o.el.srcObject = null; } if (o.src) o.src.disconnect(); if (o.split) o.split.disconnect(); if (o.stream) o.stream.getTracks().forEach(t => t.stop()); if (o.net) o.net.close(); } catch (e) {}
     delete audS[id];
   }
   function audSync(s) {
@@ -2690,7 +2730,7 @@
     if (!FEEDOK) return;
     const live = (stL && !stL.test) || recs.prog;
     if (!live && !mstOn) { if (feedLv) { feedLv = null; mstDraw(); } quietFrom = 0; quietWarned = false; return; }
-    try { const j = await (await fetch('/__feed/status', { cache: 'no-store' })).json(); feedLv = j.open && j.age < 4000 && j.feed && j.feed.lv || null; } catch (e) { feedLv = null; }
+    try { const j = await (await fetch('/__feed/status?mix=' + (stL ? stL.mix || '' : mstOn ? stMix() : recs.prog ? recs.prog.mix || '' : ''), { cache: 'no-store' })).json(); feedLv = j.open && j.age < 4000 && j.feed && j.feed.lv || null; } catch (e) { feedLv = null; }
     if ($('#t-audio').classList.contains('on')) mstDraw();
     // the warning: 10 s of silence on Master while live (an extra sound input added by Stream / Record is not in Master)
     const watch = live && ((stL && !stL.test && !STRM().snd) || (recs.prog && !REC().prog.snd));
@@ -2710,9 +2750,9 @@
   // Check the levels: the feed window opens (nothing is sent anywhere) so the meters run before going live
   $('#mstCheck').onclick = async () => {
     if (!FEEDOK) return toast('Master works on Windows', 'info');
-    if (mstOn) { mstOn = false; feedIdle(); feedLv = null; return mstDraw(); }
+    if (mstOn) { mstOn = false; feedIdle(stMix()); feedLv = null; return mstDraw(); }
     mstOn = true; mstDraw();
-    const f = await feedUp(); if (f.err) { mstOn = false; toast(f.err, 'error'); feedIdle(); }
+    const f = await feedUp(stMix()); if (f.err) { mstOn = false; toast(f.err, 'error'); feedIdle(stMix()); }
     mstDraw();
   };
 
@@ -2727,6 +2767,7 @@
           <button class="btn btn-sm amb ${i.bus ? 'btn-success' : 'btn-outline-secondary'}" data-a="bus" title="M (Master): this input goes live, into the stream and the recording, through Master">M</button>
           <button class="btn btn-sm ${i.mute ? 'btn-danger' : 'btn-outline-secondary'}" data-a="imute" title="Mute this input on Master"${i.bus ? '' : ' hidden'}><i class="bi bi-volume-${i.mute ? 'mute' : 'up'}-fill"></i></button>
           <button class="btn btn-sm ${audS[i.id] && audS[i.id].el && !audS[i.id].el.paused ? 'btn-primary' : 'btn-outline-secondary'}" data-a="listen" title="Listen on this computer (headphones)"><i class="bi bi-headphones"></i></button>
+          <button class="btn btn-sm ${window.IH && window.IH.stripOn(i) ? 'btn-primary' : 'btn-outline-secondary'}" data-a="strip" title="Low cut, equaliser, noise gate, compressor, voice (on Master)"${i.bus ? '' : ' hidden'}><i class="bi bi-sliders"></i> Sound</button>
           <button class="btn btn-sm btn-outline-secondary" data-a="edit" title="Settings"><i class="bi bi-gear"></i></button>
           <button class="btn btn-sm btn-outline-danger" data-a="del" title="Remove"><i class="bi bi-trash"></i></button></div>
         ${audMeter()}
@@ -2776,7 +2817,7 @@
     });
     if (!r.isConfirmed) return;
     const id = inp ? inp.id : 'a' + Date.now().toString(36);
-    await audSet(a => { const i = a.inputs.findIndex(x => x.id === id), v = Object.assign({ id }, i >= 0 ? { vol: a.inputs[i].vol, mute: a.inputs[i].mute } : {}, r.value); if (i >= 0) a.inputs[i] = v; else a.inputs.push(v); });
+    await audSet(a => { const i = a.inputs.findIndex(x => x.id === id), v = Object.assign({ id }, i >= 0 ? a.inputs[i] : {}, r.value); if (i >= 0) a.inputs[i] = v; else a.inputs.push(v); });
     drawAudio();
   }
   const A_NAMES = ['Mixer (hall sound)', 'Livestream mix', 'Pulpit mic'];
@@ -2988,9 +3029,10 @@
       add('Stream', ff && ff.found ? 'ok' : 'fail', ff && ff.found ? 'Ready to stream' : 'ffmpeg is missing', ff && ff.found ? '' : 'Reinstall the latest version of the app.', go('stream'));
       if (!on.length) add('Stream', 'warn', 'No destination is on', 'Fine if you are not streaming today.', go('stream'));
       await stKeysLoad();
-      for (const d of on) { const ok = /^rtmps?:\/\//.test(d.url || '') && (d.svc === 'custom' || stKeys[d.id]); add('Stream', ok ? 'ok' : 'fail', d.name + (ok ? ' is ready' : ': ' + (stKeys[d.id] || d.svc === 'custom' ? 'the server address is wrong' : 'no stream key saved')), ok ? 'Go live, or a Test run first' : '', go('stream')); }
+      for (const d of on) { const ok = /^rtmps?:\/\//.test(d.url || '') && (d.svc === 'custom' || stHasKey(d)); add('Stream', ok ? 'ok' : 'fail', d.name + (ok ? ' is ready' : ': ' + (stHasKey(d) || d.svc === 'custom' ? 'the server address is wrong' : 'no stream key saved')), ok ? 'Go live, or a Test run first' : '', go('stream')); }
       if (stL && !stL.test) add('Stream', 'ok', 'Live now', stL.dests.join(', '));
     }
+    if (window.IH) await window.IH.checks(add, go);
     // what is up now
     const P = s.program;
     if (P.main || P.ov.some(Boolean)) add('Now', 'warn', 'Something is on the hall screen now', what(P.main) || 'An overlay', { label: 'Clear all', run: () => APP.change(x => { x.program.main = null; x.program.ov = x.program.ov.map(() => null); }) });
@@ -3030,16 +3072,20 @@
   // the size set in Settings › Program output (720p, 1080p or 4K), whatever size the hall screens are. It records
   // itself (output.js ?feed=1), so no window has to be shared. The sound input is taken by ffmpeg from the computer.
   const PROGQ = { '2160': [3840, 2160, '4K'], '1080': [1920, 1080, '1080p'], '720': [1280, 720, '720p'] };
+  const progFps = () => +APP.state.settings.progFps === 60 ? 60 : 30;
   const progQ = () => PROGQ[APP.state.settings.progQ] ? APP.state.settings.progQ : '1080';
-  const feedBusy = () => !!(stL || recs.prog);
-  async function feedUp() {
+  // each picture (the hall's '', Live 's', another mix) has its own feed window; feedUse: what else needs it (NDI out, Replay)
+  const feedUse = {}, stMix = () => { const m = STRM().mix; return m == null || (m && !APP.mixOf(APP.state, m)) ? APP.LIVE : m; }, recMix = () => { const m = REC().prog.mix || ''; return m && !APP.mixOf(APP.state, m) ? '' : m; };
+  const feedBusy = mix => { const u = m => mix == null || (m || '') === mix; return !!(stL && u(stL.mix) || recs.prog && u(recs.prog.mix) || Object.values(feedUse).some(u)); };
+  async function feedUp(mix) {
+    mix = mix || '';
     const [w, h] = PROGQ[progQ()];
-    if (!feedBusy()) {
-      const r = await APP.post('/__feed/open?w=' + w + '&h=' + h);
+    if (!feedBusy(mix)) {
+      const r = await APP.post('/__feed/open?mix=' + mix + '&w=' + w + '&h=' + h);
       if (!r || !r.ok) return { err: (r && r.error) || 'The Program feed could not open.' };
     }
     for (let i = 0; i < 48; i++) {
-      let j = null; try { j = await (await fetch('/__feed/status', { cache: 'no-store' })).json(); } catch (e) {}
+      let j = null; try { j = await (await fetch('/__feed/status?mix=' + mix, { cache: 'no-store' })).json(); } catch (e) {}
       const f = j && j.feed;
       if (f && j.age < 3000) {
         if (f.ok && f.w) return { ok: true, f };
@@ -3049,7 +3095,7 @@
     }
     return { err: 'The Program feed did not start in 12 seconds.' };
   }
-  function feedIdle() { if (FEEDOK && !feedBusy() && !mstOn) APP.post('/__feed/close'); }
+  function feedIdle(mix) { mix = mix || ''; if (FEEDOK && !feedBusy(mix) && !(mstOn && mix === stMix())) APP.post('/__feed/close?mix=' + mix); }
   // the sound input, by the name the computer gives it (ffmpeg finds it by that name); ch: one channel of it
   function sndDev(snd) {
     if (!snd) return { dev: '', ch: 0 };
@@ -3062,13 +3108,13 @@
   async function recFeedBegin(label, snd, stamp) {
     await audScan();
     const sd = sndDev(snd); if (sd.miss) { toast(label + ': the sound input is not there (unplugged?). Pick it again.', 'error'); return false; }
-    const f = await feedUp(); if (f.err) { toast(label + ': ' + f.err, 'error'); return false; }
+    const mix = recMix(), f = await feedUp(mix); if (f.err) { toast(label + ': ' + f.err, 'error'); return false; }
     const q = progQ(), [w, h, bps] = RECQ[q] || RECQ['1080'];
-    const r = await APP.post('/__stream/start', { kind: 'rec', feed: true, w, h, fps: 30, vk: Math.round(bps / 1000), ak: 192, preset: 'veryfast', snd: f.f.audio > 0, dev: sd.dev, ch: sd.ch, name: (REC().name || 'Recording').trim() + ' ' + (stamp || recStamp()) + ' - ' + label });
-    if (!r || !r.ok) { toast(label + ': ' + ((r && r.error) || 'could not start'), 'error'); feedIdle(); return false; }
+    const r = await APP.post('/__stream/start', { kind: 'rec', feed: true, mix, enc: STRM().enc || 'auto', w, h, fps: progFps(), vk: Math.round(bps / 1000 * (progFps() === 60 ? 1.5 : 1)), ak: 192, preset: 'veryfast', snd: f.f.audio > 0, dev: sd.dev, ch: sd.ch, name: (REC().name || 'Recording').trim() + ' ' + (stamp || recStamp()) + ' - ' + label });
+    if (!r || !r.ok) { toast(label + ': ' + ((r && r.error) || 'could not start'), 'error'); feedIdle(mix); return false; }
     const sid = r.sid;
     const mr = { state: 'recording', pause() { this.state = 'paused'; APP.post('/__feed/pause?sid=' + sid + '&on=1'); }, resume() { this.state = 'recording'; APP.post('/__feed/pause?sid=' + sid + '&on=0'); }, stop() {} };
-    const me = recs.prog = { mr, feed: true, sid, file: r.file, t0: Date.now(), pausedAt: 0, pausedMs: 0, size: 0, queue: [], busy: false, stop: [], warned: false, stream: null, label, res: w + '×' + h };
+    const me = recs.prog = { mr, feed: true, mix, sid, file: r.file, t0: Date.now(), pausedAt: 0, pausedMs: 0, size: 0, queue: [], busy: false, stop: [], warned: false, stream: null, label, res: w + '×' + h };
     const poll = async () => {
       if (recs.prog !== me) return;
       let j = null; try { j = await (await fetch('/__stream/status?kind=rec', { cache: 'no-store' })).json(); } catch (e) {}
@@ -3076,7 +3122,7 @@
       if (j && j.sid === me.sid) {
         me.size = j.size || me.size; me.last = j;
         if (j.speed && j.speed < 0.9 && Date.now() - me.t0 > 15000 && !me.slowWarned) { me.slowWarned = true; toast(label + ': the computer is not keeping up (' + j.speed + 'x). Try a smaller Program size (Settings › Program output).', 'warning'); }
-        if (j.ended) { delete recs.prog; recDraw(); recList(); feedIdle(); Swal.fire({ icon: 'error', title: 'The Program recording stopped', text: stWhy(j.log) || 'ffmpeg ended by itself. What was recorded is in Recordings.' }); return; }
+        if (j.ended) { delete recs.prog; recDraw(); recList(); feedIdle(mix); Swal.fire({ icon: 'error', title: 'The Program recording stopped', text: stWhy(j.log) || 'ffmpeg ended by itself. What was recorded is in Recordings.' }); return; }
       }
       setTimeout(poll, 1000);
     };
@@ -3090,7 +3136,7 @@
     await new Promise(r => setTimeout(r, 1500));
     let j = null; try { j = await (await fetch('/__stream/status?kind=rec', { cache: 'no-store' })).json(); } catch (e) {}
     toast('Saved: ' + me.file + (j && j.size ? ' (' + recSize(j.size) + ')' : ''), 'success');
-    recList(); feedIdle();
+    recList(); feedIdle(me.mix);
   }
 
   // ---------- Record: the Program (the hall screen as the hall sees it: the Output window) and single recordings (any
@@ -3318,6 +3364,7 @@
   const STSVC = {
     youtube: ['YouTube', 'youtube', '#ff0000', 'rtmps://a.rtmps.youtube.com:443/live2', 'YouTube Studio › Create › Go live › Stream: copy the <b>Stream key</b>. YouTube shows it live once the stream starts (or set Auto-start).'],
     facebook: ['Facebook', 'facebook', '#1877f2', 'rtmps://live-api-s.facebook.com:443/rtmp/', 'Facebook › Live video › Streaming software: copy the <b>Stream key</b> (a persistent key works every week).'],
+    ytbackup: ['YouTube backup', 'youtube', '#7f1d1d', 'rtmps://b.rtmps.youtube.com:443/live2?backup=1', 'YouTube\'s second server, with the same key as YouTube above: if the main one drops, the viewers go on. It doubles the upload.'],
     twitch: ['Twitch', 'twitch', '#9146ff', 'rtmp://live.twitch.tv/app', 'Twitch › Creator dashboard › Settings › Stream: copy the <b>Primary stream key</b>.'],
     custom: ['Other', 'broadcast', '#64748b', '', 'The <b>RTMP server address</b> and <b>stream key</b> from the site (Vimeo, Restream, Boxcast, your website…). Some put the key in the address: then leave the key empty.'],
   };
@@ -3327,6 +3374,11 @@
   let stL = null;          // live (or the test run): { sid, mr, stream, stop, t0, queue, busy, test, retry, file, last, ending, dests }
   let stKeys = {}, stFF = null, stEditKey = {};
   const stOnDests = () => STRM().dests.filter(d => d.on);
+  // the backup server uses the key of the first YouTube destination
+  const stSame = d => d.svc === 'ytbackup' ? (STRM().dests.find(x => x.svc === 'youtube') || {}).id || '' : '';
+  const stHasKey = d => !!stKeys[stSame(d) || d.id];
+  // lower quality by itself when the upload cannot keep up: full, 60 %, then 720p at 35 %
+  const STSTEP = [[1, 0], [.6, 0], [.35, 1]];
   // what the page sends to ffmpeg (it is made into H.264 + AAC there): H.264 in WebM where the computer can (light,
   // a piece every second), MP4 otherwise (the Mac)
   function stMime() {
@@ -3348,15 +3400,16 @@
   }
   // to ffmpeg: start (again) with the picture and sound already captured
   async function stOpen() {
-    const me = stL, S = STRM(), [w, h, vk] = STQ[me.feed ? progQ() : S.q] || STQ['1080'];
-    const dests = me.test ? [] : stOnDests().map(d => ({ id: d.id, name: d.name || STSVC[d.svc][0], url: d.url || '' }));
+    const me = stL, S = STRM(), Q0 = STQ[me.feed ? progQ() : S.q] || STQ['1080'], fps = me.feed ? progFps() : 30, [km, small] = STSTEP[me.step || 0];
+    const vk = Math.round((+S.vk || Q0[2] * (fps === 60 ? 1.5 : 1)) * km), [w, h] = small && Q0[1] > 720 ? STQ['720'] : Q0;
+    const dests = me.test ? [] : stOnDests().map(d => ({ id: d.id, name: d.name || STSVC[d.svc][0], url: d.url || '', same: stSame(d) }));
     const snd = me.feed ? me.feed.audio > 0 : me.stream.getAudioTracks().length > 0;
     const sd = me.feed ? sndDev(S.snd) : { dev: '', ch: 0 };
     if (sd.miss) return 'The sound input is not there (unplugged?): pick it again.';
-    const r = await APP.post('/__stream/start', { kind: 'stream', feed: !!me.feed, dests, w, h, fps: 30, vk, ak: 160, preset: S.cpu, snd, dev: sd.dev, ch: sd.ch, test: me.test, name: (REC().name || 'Service') + ' ' + recStamp() + ' - Stream test' });
+    const r = await APP.post('/__stream/start', { kind: 'stream', feed: !!me.feed, mix: me.mix, enc: S.enc || 'auto', dests, w, h, fps, vk, ak: +S.ak || 160, preset: S.cpu, snd, dev: sd.dev, ch: sd.ch, test: me.test, name: (REC().name || 'Service') + ' ' + recStamp() + ' - Stream test' });
     if (!r || !r.ok) return (r && r.error) || 'The app did not answer';
     if (stL !== me) { APP.post('/__stream/stop'); return 'ended'; }
-    me.sid = r.sid; me.file = r.test || ''; me.queue = []; me.dests = dests.map(d => d.name);
+    me.sid = r.sid; me.enc = r.enc; me.at = []; me.vk = vk; me.size = h + 'p' + (fps === 60 ? '60' : ''); me.file = r.test || ''; me.queue = []; me.dests = dests.map(d => d.name);
     if (me.feed) return '';            // the Program feed sends the pieces (output.js)
     const mime = stMime();
     let mr;
@@ -3401,24 +3454,24 @@
     }
   }
   // Go live (asks first) / End (asks first); the test run: 20 seconds into Recordings, not live
-  async function stGo(test) {
-    if (stL) return stEnd(!stL.test);
+  async function stGo(test, sure) {
+    if (stL) return stEnd(!stL.test && !sure);
     if (!window.MediaRecorder) { toast('Streaming is not possible here', 'error'); return; }
     const ff = await stCheck();
     if (!ff || !ff.found) { Swal.fire({ icon: 'error', title: 'ffmpeg is missing', html: 'The app needs ffmpeg to stream; it comes with the app. Reinstall the latest version.' }); return; }
     if (!test) {
       const D = stOnDests();
       if (!D.length) { toast('Turn on a destination first', 'warning'); tab('stream'); stPage(); return; }
-      const nokey = D.filter(d => d.svc !== 'custom' && !stKeys[d.id]), noaddr = D.filter(d => !/^rtmps?:\/\//.test(d.url || ''));
-      if (nokey.length || noaddr.length) { Swal.fire({ icon: 'warning', title: 'Not ready', html: [...nokey.map(d => esc(d.name) + ': save its stream key'), ...noaddr.map(d => esc(d.name) + ': the server address must start with rtmp:// or rtmps://')].join('<br>') }); tab('stream'); stPage(); return; }
+      const nokey = D.filter(d => d.svc !== 'custom' && !stHasKey(d)), noaddr = D.filter(d => !/^rtmps?:\/\//.test(d.url || ''));
+      if (nokey.length || noaddr.length) { Swal.fire({ icon: 'warning', title: 'Not ready', html: [...nokey.map(d => esc(d.name) + ': save ' + (d.svc === 'ytbackup' ? 'YouTube\'s' : 'its') + ' stream key'), ...noaddr.map(d => esc(d.name) + ': the server address must start with rtmp:// or rtmps://')].join('<br>') }); tab('stream'); stPage(); return; }
       if ((FEEDOK ? progQ() : STRM().q) === '2160' && D.some(d => d.svc === 'facebook' || d.svc === 'twitch') && !await ask('Stream in 4K?', 'Facebook and Twitch take up to 1080p and may refuse 4K. Pick 1080p for them, or stream 4K to YouTube only.', 'Go on in 4K')) return;
-      if (!await ask('Go live now?', 'To ' + D.map(d => d.name).join(', ') + '. Everyone watching there sees the hall screen from now.', 'Go live')) return;
+      if (!sure && !await ask('Go live now?', 'To ' + D.map(d => d.name).join(', ') + '. Everyone watching there sees ' + (stMix() ? '“' + APP.mixOf(APP.state, stMix()).name + '”' : 'the hall screen') + ' from now.', 'Go live')) return;
     }
     const stop = [], S = STRM();
     let st = null, feed = null;
     if (FEEDOK) {
       await audScan();
-      const f = await feedUp();
+      const f = await feedUp(stMix());
       if (f.err) { Swal.fire({ icon: 'error', title: test ? 'The test could not start' : 'Could not go live', text: f.err }); return; }
       feed = f.f;
     } else {
@@ -3426,12 +3479,13 @@
       catch (e) { stop.forEach(f => f()); toast('Stream: ' + (e && e.name === 'NotAllowedError' ? 'the Output window was not shared' : (e && e.message) || 'could not start'), 'error'); return; }
       if (!st.getVideoTracks().length) { stop.forEach(f => f()); toast('Stream: no picture', 'error'); return; }
     }
-    const me = stL = { sid: 0, mr: null, stream: st, feed, stop, t0: Date.now(), upAt: Date.now(), queue: [], busy: false, test: !!test, retry: 0, dests: [] };
+    const me = stL = { step: 0, mix: FEEDOK ? stMix() : '', sid: 0, mr: null, stream: st, feed, stop, t0: Date.now(), upAt: Date.now(), queue: [], busy: false, test: !!test, retry: 0, dests: [] };
     const err = await stOpen();
     if (err) { if (stL === me) { stL = null; stop.forEach(f => { try { f(); } catch (e) {} }); } if (err !== 'ended') Swal.fire({ icon: 'error', title: test ? 'The test could not start' : 'Could not go live', text: err }); stDraw(); return; }
     if (st) st.getVideoTracks()[0].addEventListener('ended', () => { if (stL === me) toast('Stream: the picture stopped (the Output window sharing was ended). End the stream and go live again.', 'warning'); });
     toast(test ? 'Test run: 20 seconds…' : 'You are LIVE', test ? 'info' : 'success');
     if (test) setTimeout(() => { if (stL === me) stEnd(false); }, 20000);
+    if (!test && S.rec && !recs.prog) recProg().then(ok => { me.recd = ok; });
     stDraw(); stPoll();
   }
   async function stEnd(confirmFirst) {
@@ -3450,7 +3504,8 @@
   function stFinish(me) {
     if (stL !== me) return;
     stL = null;
-    if (me.feed) feedIdle();
+    if (me.feed) feedIdle(me.mix);
+    if (me.recd && recs.prog) recEnd('prog');
     me.stop.forEach(f => { try { f(); } catch (e) {} });
     stDraw();
     if (me.test) {
@@ -3468,14 +3523,18 @@
     if (j && j.sid === me.sid && me.sid) {
       me.last = j;
       if (j.ended && !me.ending) stDropped(me);
-      const slow = j.speed && j.speed < 0.9 && Date.now() - me.upAt > 10000;
-      if (slow && !me.slowWarned) { me.slowWarned = true; toast('Stream: the computer or the internet is not keeping up (' + j.speed + 'x). Try a lower quality or “Lightest”.', 'warning'); }
+      // how fast it goes now: seconds sent in the last 12 (ffmpeg's own speed is the average since the start)
+      if (j.at) { me.at.push([Date.now(), j.at]); while (me.at.length > 13) me.at.shift(); }
+      const A0 = me.at[0], A1 = me.at[me.at.length - 1]; me.rate = me.at.length > 11 ? (A1[1] - A0[1]) / ((A1[0] - A0[0]) / 1000) : null;
+      const slow = me.rate != null && me.rate < 0.92 && Date.now() - me.upAt > 20000;
+      if (slow && !me.test && !me.reconnecting && STRM().auto !== false && (me.step || 0) < STSTEP.length - 1) { me.step = (me.step || 0) + 1; me.slowWarned = true; toast('The upload or the computer cannot keep up: the stream goes on at a lower quality (' + Math.round(STSTEP[me.step][0] * 100) + ' %). Reconnect goes back to full quality.', 'warning'); stReconnect(true); stDraw(); setTimeout(stPoll, 1000); return; }
+      if (slow && !me.slowWarned) { me.slowWarned = true; toast('Stream: the computer or the internet is not keeping up (' + me.rate.toFixed(2) + 'x). Try a lower quality or “Lightest”.', 'warning'); }
       (j.failed || []).forEach(n => { const nm = me.dests[n]; if (nm && !(me.failWarned || (me.failWarned = {}))[n]) { me.failWarned[n] = 1; toast('Stream: ' + nm + ' dropped; the others are still live. Reconnect to try it again.', 'error'); } });
     }
     stDraw();
     setTimeout(stPoll, 1000);
   }
-  const stReconnect = async () => { const me = stL; if (!me || me.test || me.ending) return; me.failWarned = {}; stStopMr(me); me.sid = 0; await APP.post('/__stream/stop'); me.retry = 0; stDropped(me); };
+  const stReconnect = async keep => { const me = stL; if (!me || me.test || me.ending) return; if (keep !== true) me.step = 0; me.failWarned = {}; stStopMr(me); me.sid = 0; await APP.post('/__stream/stop'); me.retry = 0; stDropped(me); };
   // the page
   const stLiveMs = () => stL ? Date.now() - stL.t0 : 0;
   function stDraw() {
@@ -3495,8 +3554,8 @@
     s.innerHTML = !me ? '<b>Not live</b><span>' + (stOnDests().length ? 'To ' + esc(stOnDests().map(d => d.name).join(', ')) : 'Add a destination') + '</span>'
       : me.ending ? '<b>Ending…</b><span>&nbsp;</span>'
       : me.reconnecting ? `<b>RECONNECTING ${recClock(stLiveMs())}</b><span>Try ${me.retry}${me.err ? ': ' + esc(me.err) : ''} · ${esc(stWhy(me.last && me.last.log) || 'the connection dropped')}</span>`
-      : `<b>${me.test ? 'TEST' : '● LIVE'} ${recClock(stLiveMs())}</b><span>${me.test ? 'Not live: 20 seconds into Recordings' : 'To ' + esc(me.dests.join(', '))}${L && L.kbps ? ' · ' + (L.kbps / 1000).toFixed(1) + ' Mbps · ' + Math.round(L.fps) + ' fps · ' + L.speed + 'x' : ' · starting…'}</span>`;
-    ['#stSnd', '#stQ', '#stCpu'].forEach(x => { $(x).disabled = !!me || (x === '#stQ' && FEEDOK); });
+      : `<b>${me.test ? 'TEST' : '● LIVE'} ${recClock(stLiveMs())}</b><span>${me.test ? 'Not live: 20 seconds into Recordings' : 'To ' + me.dests.map((d, i) => L && (L.failed || []).includes(i) ? '<b class="text-danger">' + esc(d) + ' (lost: press Reconnect)</b>' : esc(d)).join(', ')}${L && (L.kbps || L.at > 1) ? (L.kbps ? ' · ' + (L.kbps / 1000).toFixed(1) + ' Mbps' : '') + ' · ' + me.size + ' · ' + Math.round(L.fps) + ' fps · ' + (me.rate == null ? L.speed : me.rate.toFixed(2)) + 'x · ' + (window.IH ? window.IH.encName(me.enc) : '') + (me.step ? ' · <b class="text-warning">lower quality</b>' : '') : ' · starting…'}</span>`;
+    ['#stSnd', '#stQ', '#stCpu', '#stEnc', '#stMix', '#stVk'].forEach(x => { $(x).disabled = !!me || (x === '#stQ' && FEEDOK); });
     setPv($('#stPv'), me ? me.stream : null); $('#stPvNone').style.display = me && me.stream ? 'none' : '';
     $('#stPvNone span').textContent = me && me.feed ? 'Sending the Program feed · ' + (STQ[progQ()] || STQ['1080']).slice(0, 2).join('×') : 'The Program shows here while it is live';
     $$('#stDests .stdest').forEach(c => {
@@ -3515,7 +3574,7 @@
     if (!force && k === stKey) return; stKey = k;
     $('#stSnd').innerHTML = recSndOpts(true); pick($('#stSnd'), S.snd);
     $('#stQ').value = FEEDOK ? progQ() : S.q; $('#stCpu').value = S.cpu;
-    $('#stQHint').textContent = (STQ[FEEDOK ? progQ() : S.q] || STQ['1080'])[3] + (FEEDOK ? ' · size: Settings › Program output' : '');
+    { const q = STQ[FEEDOK ? progQ() : S.q] || STQ['1080'], k = +S.vk || q[2] * (FEEDOK && progFps() === 60 ? 1.5 : 1); $('#stQHint').textContent = q[3].split(' · ')[0] + (FEEDOK && progFps() === 60 ? ' at 60 fps' : '') + ' · ' + (k / 1000).toFixed(1).replace(/\.0$/, '') + ' Mbps, needs about ' + Math.ceil(k * 1.25 / 1000) + ' Mbps upload' + (FEEDOK ? ' · size: Settings › Program output' : ''); }
     if ($('#stDests').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
     $('#stDests').innerHTML = S.dests.length ? S.dests.map(d => {
       const v = STSVC[d.svc] || STSVC.custom, saved = stKeys[d.id] && !stEditKey[d.id];
@@ -3526,7 +3585,7 @@
             <label class="form-check form-switch m-0 small text-nowrap" title="Goes live with Go live"><input class="form-check-input" type="checkbox" data-k="on" ${d.on ? 'checked' : ''}> On</label>
             <button class="btn btn-sm btn-outline-danger" data-a="del" title="Remove"><i class="bi bi-trash"></i></button></div>
           <div class="input-group input-group-sm mt-1"><span class="input-group-text">Server</span><input class="form-control" data-k="url" value="${esc(d.url || '')}" placeholder="rtmp://…" spellcheck="false"></div>
-          <div class="mt-1">${saved ? `<span class="stsaved"><i class="bi bi-key-fill"></i> Stream key saved ${esc(stKeys[d.id])}</span> <button class="btn btn-sm btn-link p-0 ms-2" data-a="key">Change</button><button class="btn btn-sm btn-link text-danger p-0 ms-2" data-a="unkey">Remove</button>`
+          <div class="mt-1">${d.svc === 'ytbackup' ? '<span class="stsaved"><i class="bi bi-key-fill"></i> Uses the key of YouTube</span>' : saved ? `<span class="stsaved"><i class="bi bi-key-fill"></i> Stream key saved ${esc(stKeys[d.id])}</span> <button class="btn btn-sm btn-link p-0 ms-2" data-a="key">Change</button><button class="btn btn-sm btn-link text-danger p-0 ms-2" data-a="unkey">Remove</button>`
             : `<div class="input-group input-group-sm"><span class="input-group-text">Stream key</span><input type="password" class="form-control" data-key autocomplete="off" spellcheck="false" placeholder="${d.svc === 'custom' ? 'If the site gives one' : 'Paste it here'}"><button class="btn btn-outline-primary" data-a="savekey">Save</button>${stKeys[d.id] ? '<button class="btn btn-outline-secondary" data-a="nokey">Cancel</button>' : ''}</div>`}</div>
           <div class="hint mt-1 mb-0">${v[4]}</div>
         </div></div>`;
@@ -3570,7 +3629,7 @@
 
   // ---------- Dashboard: every input as a card: what it shows (on the hall screen, in Preview, or ready), its overlay,
   // Preview / Out / Hide (the same as the bar on top of its own page), and a gear that opens its page
-  const DASH = [
+  let DASH = [
     ['lyrics', 'Lyrics', 'music-note-beamed', 'lyrics'], ['bible', 'Bible', 'book', 'bible'], ['pres', 'Slides', 'easel2', 'pres'],
     ['announce', 'Announcement', 'megaphone', 'announce'], ['graphics', 'Graphics', 'window-fullscreen', 'graphics'],
     ['lt', 'Lower third', 'person-badge', 'lt'], ['ticker', 'Ticker', 'newspaper', 'ticker'], ['bug', 'Logo bug', 'patch-check', 'anim'],
@@ -3590,6 +3649,7 @@
       if (stL && !stL.test) return { st: 'on', big: 'broadcast', text: (stL.reconnecting ? 'RECONNECTING ' : 'LIVE ') + recClock(stLiveMs()), sub: stL.dests.join(', ') };
       return { st: '', big: 'broadcast', text: 'Not live', sub: D.length ? 'To ' + D.map(d => d.name).join(', ') : 'Add YouTube, Facebook…' };
     }
+    if (window.IH && window.IH.dash[sec]) return window.IH.dash[sec](s);
     if (sec === 'checks') {
       if (!chkLast) return { st: '', big: 'clipboard-check', text: 'Not checked yet', sub: 'Run the checks before the service' };
       return { st: chkLast.fail ? 'on' : '', big: chkLast.fail ? 'x-circle' : chkLast.warn ? 'exclamation-triangle' : 'check-circle', text: chkLast.fail ? chkLast.fail + ' problem' + (chkLast.fail > 1 ? 's' : '') : chkLast.warn ? 'Almost ready' : 'Ready', sub: 'Checked ' + new Date(chkLast.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · ' + chkLast.warn + ' to check' };
@@ -3601,7 +3661,7 @@
     }
     if (sec === 'cams' || sec === 'layouts') {
       const want = m => isT(m, 'cam') && (m.layout === 'full') === (sec === 'cams'), m = want(pg) ? pg : want(pv) ? pv : null, st = m ? (m === pg ? 'on' : 'pv') : '';
-      if (sec === 'cams') { const c = camById(m ? m.cams[0] : camSel) || picCams()[0]; return c ? { st, cam: c, text: c.name, sub: m ? '' : 'Picked' } : { st, text: 'Add a camera', big: 'camera-video' }; }
+      if (sec === 'cams') { const c = camById(m ? m.cams[0] : camSel) || picCams()[0]; return c && hasPic(c) ? { st, cam: c, text: c.name, sub: m ? '' : 'Picked' } : { st, text: 'Add a camera', big: 'camera-video' }; }
       return { st, big: 'columns-gap', text: m ? camDesc(m) : (LAYS.find(l => l[0] === CL.lay) || LAYS[0])[1], sub: m ? '' : 'Ready' };
     }
     if (OVDEF[sec] != null) {
@@ -3688,7 +3748,15 @@ if (d.cam) {
   // ---------- keys (shortcuts): each action has one or more keys; Settings › Shortcuts changes them
   // (settings.keys = { action id: [keys] }, only the ones changed from the defaults). A key is "1", "A", "F2", "Space",
   // "ArrowRight", with Ctrl+ / Shift+ / Alt+ in front when held.
-  const slideEnd = n => { const m = [APP.state.program.main, APP.state.preview.main].find(x => x && x.type === 'slide'); if (m) return step(n); };
+  /* what the other parts of this window use (studio.js: Outputs, Inputs, remote control...; designer.js: Design) */
+  const IH = window.IH = {
+    dash: {}, checks: async () => {}, camPicture: () => {}, stripOn: () => false, encName: () => '', keys: () => [], cards: () => [],
+    $, $$, esc, clone, ask, askText, toast, tab, store, what, toPreview, take, clearMain, liveMain, ovPut, ovSwap, ovCh, ovDesc, OVNAME, SCREENS, scLoad, scMain, scName, scLabel, camEdit, camById, cams, picCams, camName,
+    audEdit, AUD, audSet, audS, drawAudio, audScan, STRM, stSet, stGo, stPage, stMix, recMix, REC, recSet, recProg, recAll, recStamp, recList, recs, feedUp, feedIdle, feedUse, FEEDOK, progQ, progFps, PROGQ, rdPush, rdForm, rdOfNow: () => rdAt,
+    move, words, pick, fieldRow, whenWrap, photoOpts, addPhoto, LTF, LTKN, ltLabel, ltObj, ltLoad, ltEditSet, anLabel, anMain, anFill, bgPreview, setBg, loadBgs, step, slideOf, scrOut, setOut, drawCams, camFull, openSong, goLine, edit, short, setFit: () => {},
+    get live() { return stL; }, get media() { return allMedia; }, get decks() { return decks; }, get songs() { return songs; }, get out() { return out; }, get feedLv() { return feedLv; }, get churchBgs() { return churchBgs; },
+  };
+  const slideEnd = n => { const m = [APP.now().main, APP.state.preview.main].find(x => x && x.type === 'slide'); if (m) return step(n); };
   const KEYACT = [
     ['Show', 'take', 'Take (Preview out)', ['Enter'], () => take()],
     ['Show', 'words', 'Words on / off', ['Space'], () => words()],
@@ -3730,7 +3798,10 @@ if (d.cam) {
     ...LAYS.filter(l => l[0] !== 'full').map(([k, t]) => ['Layouts', 'lay-' + k, t + ' to Preview', [], () => { CL.lay = k; camSave(); camPv(); }]),
     ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => ['PTZ', 'ptzcam' + n, 'Pick PTZ Cam ' + n, [], () => { const c = ptzList().find(x => x.ptz.ctl === n); if (c) ptzPick(c.id); }]),
     ...Array.from({ length: 16 }, (_, i) => i + 1).map(n => ['PTZ', 'ptzp' + n, 'Preset ' + n + ' (the picked PTZ camera)', [], () => ptzPreset(n)]),
+    ...(await window.IHready || (() => []))(IH),
   ].map(([group, id, label, def, run]) => ({ group, id, label, def, run }));
+  IH.act = id => { const a = KEYACT.find(x => x.id === id); return a && a.run; };
+  DASH = DASH.concat(IH.cards()); $('#dashGrid').innerHTML = ''; drawDash(APP.state);
   const keysOf = (a, s) => { const k = ((s || APP.state).settings.keys || {})[a.id]; return Array.isArray(k) ? k : a.def; };
   // the key pressed, as a name ("Ctrl+Shift+K"); the number row and the number pad are the same; letters by position
   function keyName(e) {

@@ -1,0 +1,9 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html, body { margin: 0; background: transparent; } #b { position: absolute; left: 160px; width: 1600px; box-sizing: border-box; padding: 26px 40px 30px; border-radius: 22px; color: #fff; font-family: Montserrat, "Segoe UI", sans-serif; box-shadow: 0 14px 44px rgba(0,0,0,.45); animation: up .7s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes up { from { opacity: 0; transform: translateY(60px); } } #r { display: flex; align-items: baseline; font-size: 40px; font-weight: 800; } #r span { margin-left: auto; font-size: 34px; font-weight: 600; opacity: .92; } #l { height: 34px; border-radius: 17px; background: rgba(255,255,255,.17); overflow: hidden; margin-top: 16px; } #f { height: 100%; width: 0; border-radius: 17px; transition: width 1.6s cubic-bezier(.2,.7,.2,1); }
+</style></head><body><div id="b"><div id="r"><b></b><span></span></div><div id="l"><div id="f"></div></div></div><script>
+// f = the fields the operator typed, c = the church's colours (docs/PLUGINS.md)
+const Q = new URLSearchParams(location.search), f = JSON.parse(Q.get('f') || '{}'), c = JSON.parse(Q.get('c') || '{}'), n = x => +x || 0, m = x => (f.unit || '') + n(x).toLocaleString(), b = document.getElementById('b');
+b.style[f.place === 'top' ? 'top' : 'bottom'] = '80px'; b.style.background = c.dark || '#161c24'; document.querySelector('#r b').textContent = f.title || ''; document.querySelector('#r span').textContent = m(f.now) + '  of  ' + m(f.goal);
+const F = document.getElementById('f'); F.style.background = `linear-gradient(90deg, ${c.main || '#3d8bfd'}, ${c.hi || '#f5b83d'})`; setTimeout(() => { F.style.width = Math.max(0, Math.min(100, 100 * n(f.now) / (n(f.goal) || 1))) + '%'; }, 500);
+</script></body></html>

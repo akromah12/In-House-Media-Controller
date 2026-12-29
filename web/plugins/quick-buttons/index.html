@@ -1,0 +1,7 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; } .g { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; } button { height: 90px; font: 700 19px inherit; font-size: 19px; border: 0; border-radius: 14px; background: #2a333e; color: #fff; } button:active { transform: scale(.97); } .t { background: #2f7fe6; } .on { background: #d93b41; } #n { padding: 14px 4px; font-size: 18px; color: #7d8b9a; white-space: pre-line; }
+</style></head><body><div class="g"><button data-a="back">Back</button><button data-a="next">Next</button><button class="t" data-a="take">Take</button><button data-a="clear">Clear</button><button data-a="ov1" id="o1">Overlay 1</button><button data-a="ov2" id="o2">Overlay 2</button><button data-a="words" id="w">Words</button><button data-a="liveCamOnly">Live: camera only</button></div><div id="n"></div><script>
+// send a button press to the app, and hear what is on the screen (docs/PLUGINS.md)
+document.onclick = e => { const a = e.target.dataset.a; if (a) parent.postMessage({ ih: 'do', a }, '*'); };
+onmessage = e => { const s = e.data; if (!s || s.ih !== 'state') return; const N = s.now; document.getElementById('n').textContent = N.line || N.text || (N.slides ? N.deck + ': slide ' + N.slide + ' of ' + N.slides : '') || 'Nothing is up'; o1.className = s.overlays[0] ? 'on' : ''; o2.className = s.overlays[1] ? 'on' : ''; w.className = s.words ? '' : 'on'; };
+</script></body></html>

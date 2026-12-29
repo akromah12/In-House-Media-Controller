@@ -36,13 +36,13 @@ window.LYR = (() => {
       lines.push(l);
     }
     // groups of lines between blank lines -> slides
-    const items = [];
+    const items = [], notes = {};
     let pend = null;   // a short line waiting for a second one
     const flush = () => { if (pend != null) { items.push(pend); pend = null; } };
     for (let i = 0; i < lines.length; i++) {
       const t = lines[i];
       if (!t) { flush(); continue; }
-      if (/^\/\//.test(t)) continue;   // stage-only note
+      if (/^\/\//.test(t)) { const n = t.replace(/^\/+\s*/, ''); if (n) notes[items.length] = (notes[items.length] ? notes[items.length] + '\n' : '') + n; continue; }   // stage-only note (the slide it stands with or before)
       if (isSection(t)) { flush(); items.push('[' + sectionName(t) + ']'); continue; }
       const next = lines[i + 1] || '';
       if (bracketed(t)) { flush(); items.push(t); continue; }   // a bracketed line with nothing above it: show it as it is
@@ -55,7 +55,7 @@ window.LYR = (() => {
       flush(); items.push(t);
     }
     flush();
-    return { credit, title, items };
+    return { credit, title, items, notes };
   }
   // the text of one slide, for the lists in the Control window
   const show = it => typeof it === 'string' ? it : it && it.type === 'group' ? it.mainLine + '\n' + it.translation : '';

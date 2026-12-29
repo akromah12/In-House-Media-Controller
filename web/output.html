@@ -13,6 +13,8 @@
   .layer { position: absolute; inset: 0; }
   .layer > * { position: absolute; inset: 0; width: 1920px; height: 1080px; border: 0; transition: opacity .6s ease; }
   #bg img, #bg video { object-fit: cover; }
+  .keyed { background: transparent !important; }
+  div:has(> .keyed) { background: transparent !important; box-shadow: none !important; border-radius: 0 !important; }   /* green screen turned on while it is up: what is behind shows */
   /* the operator's own logo bug: a picture in a corner */
   .layer > img.bug { width: auto; height: auto; inset: auto; object-fit: contain; }
   img.slide { object-fit: contain; background: #000; transition: opacity .3s ease; }
@@ -85,6 +87,7 @@
   <div id="note"></div>
 </div>
 <script src="common.js"></script>
+<script src="mixes.js"></script>
 <script src="designs.js"></script>
 <script src="output.js"></script>
 </body>

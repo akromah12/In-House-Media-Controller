@@ -47,13 +47,31 @@ share.rs `GET /__words/slide` ({on, deck, index, count, key, next}) and `/__word
 hall screen and the next one in Preview). The livestream graphic `FS - Presentation` (1.0.22) follows it. Tested: the real share.rs
 with the real pages and stand-in vMix / OBS. Not tested: real vMix / OBS, two real computers.
 
+## Done for 0.6.0 (branch streaming-platform): a streaming platform of its own
+- `web/mixes.js` holds who gets what: `settings.dest`, `settings.mixes`, `state.mix`. Every change of the Program goes through
+  `APP.change`; use `{ raw: true }` for settings. When the hall and Live part, the side that stays keeps its own place in the
+  song (`main.ly`; `APP.songNow` for hymn-feed.js).
+- `web/studio.js` (Outputs, Inputs, edit what is up, remote, replay, sound tools) and `web/designer.js` sit on top of
+  control.js through `window.IH`; they load before it.
+- Rust: `ndi.rs`, `netcam.rs`, `remote.rs`; `stream.rs` got encoders, replay, clips and NDI out; one feed window per picture.
+- Tested on Linux with the real Rust code (a stand-in for the Tauri windows), Chrome and ffmpeg: In House / Live / Both with
+  songs, slides and the clicker; two RTMP servers, one dropped; recording, replay, clip; SRT camera; NDI in and out;
+  green screen; loudness; the phone remote; Design.
+- `web/extras.js` + `web/pump.js`: stage screen, guests, plug-ins, web pages, virtual camera, window capture, backup. Pictures made in a
+  page (a guest, a window) go to `netcam.rs` (`/pushcam`, `/pushaud`) and are a camera like any other. Window capture has its own
+  small window (`cap-ID`), because WV_ARGS makes the Control window take "Output" for every screen request.
+- Tested too: the virtual camera's memory read by OBS's own source code; a plug-in that tries to break out; a .zip that tries
+  to write outside; guests against a stand-in for the VDO.Ninja server; restore after a loss.
+- **Not tested**: VDO.Ninja itself, OBS Virtual Camera in Zoom / Teams on Windows, display capture on Windows and Mac, the built apps on Windows and Mac, real graphics chips, YouTube / Facebook, real NDI cameras, a Stream Deck.
+- Not made: signing in to YouTube / Facebook (needs the operator's own Google / Meta developer project).
+
 ## Still to do (next steps of the brief)
 1. Try the built app on the real hall screen: HDMI and a wireless display, unplug / replug, Mac full screen.
 2. Try Presentations on a Mac (Keynote export, PDFKit) and the file picker in the built app.
 3. Try several hall screens on real displays (HDMI and wireless), and the Add files pickers on Windows and Mac.
 4. Credit on the HTML hymn graphics (the vMix titles have it since livestream 1.0.15).
 5. Keep idle loops light (the spin loop and MOTION pages animate all the time).
-6. Stage screen (the words only, with a clock), NDI output (0.4).
+6. Virtual camera on the Mac (OBS's camera extension there has another way in).
 
 ## Testing without building
 `bash scripts/use-brand.sh anz`, then a small server that serves `web/`, `brand/gfx` at `/gfx/`, `brand/brand.json`, and

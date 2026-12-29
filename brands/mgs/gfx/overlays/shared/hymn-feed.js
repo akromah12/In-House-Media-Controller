@@ -148,7 +148,7 @@
   const FEED = Q.get('feed') || window.HYMN_FEED || '';
   if (FEED === 'app') {
     // pages of the In House app: the graphic sits in a frame of the app's page, which holds the state (common.js)
-    const hook = () => { let A = null; try { A = window.parent && window.parent.APP; } catch (e) {} if (!A) return setTimeout(hook, 200); A.onState(s => fromApp(s.live)); };
+    const hook = () => { let A = null; try { A = window.parent && window.parent.APP; } catch (e) {} if (!A) return setTimeout(hook, 200); A.onState(s => fromApp(A.songNow ? A.songNow(s) : s.live)); };
     hook();
   } else if (/^https?:\/\//.test(FEED)) {
     // the In House app on another computer: its read-only Share feed, asked a few times a second

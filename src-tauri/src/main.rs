@@ -1,17 +1,23 @@
 // In House Media Controller: lyrics, Bible, media and graphics on the hall screen (projector / TV), for one church.
 // Two windows: Control (what the operator clicks) and Output (borderless, full screen on the display the operator picks).
-// Both are pages of a small server that only this computer can reach (127.0.0.1): no remote control. Share (share.rs, off
+// Both are pages of a small server that only this computer can reach (127.0.0.1): see README, Network, for what others can reach. Share (share.rs, off
 // until turned on) adds a read-only words feed for the livestream app on another computer.
 // The church (name, colours, graphics) comes from brand/ in the app's resources, made by scripts/use-brand.sh.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod backup;
+mod ndi;
+mod netcam;
 mod netscreen;
 mod server;
+mod plugins;
 mod ptz;
+mod remote;
 mod share;
 mod slides;
 mod songs;
 mod stream;
+mod vcam;
 
 use std::sync::Arc;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -39,6 +45,13 @@ fn main() {
             // Share (off until the operator turns it on): the read-only words feed for the livestream app, see share.rs
             { let (c, d, p) = (conf.clone(), pres.clone(), port); std::thread::spawn(move || share::run(c, d, p)); }
             { let (c, p) = (conf.clone(), port); std::thread::spawn(move || netscreen::run(c, p)); }
+            // network cameras (this computer only), and the remote control (off until the operator turns it on)
+            std::thread::spawn(move || netcam::run(port));
+            { let (c, w, p) = (conf.clone(), res.join("web"), port); std::thread::spawn(move || remote::run(c, w, p)); }
+            // the settings, kept once a day (Settings, Backup)
+            if let Some(d) = media.parent() { let (c, d, b) = (conf.clone(), d.to_path_buf(), name.clone()); std::thread::spawn(move || backup::daily(c, d, b)); }
+            // which graphics chips can encode: found out while the app starts, so Go live does not wait
+            std::thread::spawn(|| { stream::encoders(false); });
             let ctx = Arc::new(server::Ctx { web: res.join("web"), brand: res.join("brand"), conf, media, pres, songs, port, app: app.handle().clone() });
             server::start(ctx.clone())?;
             let base = format!("http://127.0.0.1:{}", port);
