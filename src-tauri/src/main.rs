@@ -37,7 +37,7 @@ fn main() {
             // the church's hymns (SDAH English, English + Twi, Twi), built in: copied to Documents/<app>/Hymns the first time
             if let Some(docs) = media.parent() { songs::seed_hymns(&res.join("hymns"), docs, &conf); }
             // Share (off until the operator turns it on): the read-only words feed for the livestream app, see share.rs
-            { let (c, p) = (conf.clone(), port); std::thread::spawn(move || share::run(c, p)); }
+            { let (c, d, p) = (conf.clone(), pres.clone(), port); std::thread::spawn(move || share::run(c, d, p)); }
             { let (c, p) = (conf.clone(), port); std::thread::spawn(move || netscreen::run(c, p)); }
             let ctx = Arc::new(server::Ctx { web: res.join("web"), brand: res.join("brand"), conf, media, pres, songs, port, app: app.handle().clone() });
             server::start(ctx.clone())?;

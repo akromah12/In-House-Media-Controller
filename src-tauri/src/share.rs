@@ -2,11 +2,14 @@
 // clicks Share. It listens on the app's port + 1 on the local network and answers only these questions:
 //   GET /__words            what is shared: {"app","lyrics":"app"|"ld","bible":"app"|"bs","ld":LyricDisplay port}
 //   GET /__words/lyrics     the app's own song on the screen: {song, items, index, credit, on} (hymn-feed.js feed=http://...)
+//   GET /__words/slide      the presentation slide on the hall screen: {on, deck, index, count, key, next}
+//   GET /__words/slide/picture?k=KEY   the picture of that slide, or of the next one waiting in Preview (loaded ahead); no other
 //   GET /__words/bibleshow  the verse on the hall screen: the built-in Bible's, or BibleShow's (its Data output), as BibleShow's XML
 // Nothing can be changed through it, and nothing else of the app is reachable. LyricDisplay needs no feed: it already
 // answers other computers itself (its own port, normally 4000), so the livestream app reads it straight from there.
 use serde_json::{json, Value};
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -23,9 +26,50 @@ fn settings(conf: &Path) -> Value {
     fs::read_to_string(conf.join("state.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok())
         .map(|v| v["settings"].clone()).unwrap_or(Value::Null)
 }
-/// the whole state (state.json)
+/// the whole state (state.json); asked again when it is just being written (Null = still not readable)
 fn state(conf: &Path) -> Value {
-    fs::read_to_string(conf.join("state.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null)
+    for _ in 0..5 {
+        if let Some(v) = fs::read_to_string(conf.join("state.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) { return v; }
+        thread::sleep(Duration::from_millis(20));
+    }
+    Value::Null
+}
+
+/// the slide of a main item: a slide, or the slide shown beside a camera
+fn slide_of(main: &Value) -> Option<&Value> {
+    let m = if main["type"].as_str() == Some("cam") { &main["with"] } else { main };
+    if m["type"].as_str() == Some("slide") { Some(m) } else { None }
+}
+/// the picture file of a slide and its key (another picture = another key, also when a deck is imported again under the same name)
+fn slide_file(pres: &Path, m: &Value) -> Option<(PathBuf, String)> {
+    let (deck, file) = (m["deck"].as_str()?, m["file"].as_str()?);
+    // plain names only: never a path out of the Presentations folder
+    let plain = |s: &str| !s.is_empty() && !s.starts_with('.') && !s.contains(['/', '\\', ':']);
+    if !plain(deck) || !plain(file) { return None; }
+    let p = pres.join(deck).join(file);
+    let md = fs::metadata(&p).ok().filter(|x| x.is_file())?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (deck, file, md.len(), md.modified().ok()).hash(&mut h);
+    Some((p, format!("{:016x}", h.finish())))
+}
+/// the slide on the hall screen, and the next one: the slide of the same presentation waiting in Preview
+fn slides_now(s: &Value, pres: &Path) -> (Option<(PathBuf, String)>, Option<(PathBuf, String)>) {
+    let Some(m) = slide_of(&s["program"]["main"]) else { return (None, None) };
+    let next = slide_of(&s["preview"]["main"]).filter(|n| n["deck"] == m["deck"]).and_then(|n| slide_file(pres, n));
+    (slide_file(pres, m), next)
+}
+fn slide_info(s: &Value, pres: &Path) -> Value {
+    let (now, next) = slides_now(s, pres);
+    let (Some(m), Some((_, key))) = (slide_of(&s["program"]["main"]), now) else { return json!({ "on": false }) };
+    let deck = m["deck"].as_str().unwrap_or("");
+    let title = s["slideEdit"][deck]["title"].as_str().filter(|t| !t.is_empty()).unwrap_or(deck);
+    json!({ "on": s["program"]["words"].as_bool() != Some(false), "deck": title, "index": m["index"], "count": m["count"],
+            "key": key, "next": next.map(|n| n.1) })
+}
+fn pic_type(p: &Path) -> &'static str {
+    match p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default().as_str() {
+        "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "webp" => "image/webp", "gif" => "image/gif", "bmp" => "image/bmp", _ => "application/octet-stream",
+    }
 }
 /// when the state last changed, as a Windows file time (BibleShow's TimeCode: 100 ns steps since 1601)
 fn changed(conf: &Path) -> u64 {
@@ -66,7 +110,7 @@ pub fn set(conf: &Path, on: bool) {
 }
 
 /// runs for the life of the app: listens while Share is on, lets the port go when it is turned off
-pub fn run(conf: PathBuf, port: u16) {
+pub fn run(conf: PathBuf, pres: PathBuf, port: u16) {
     ON.store(fs::read_to_string(flag(&conf)).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok())
         .and_then(|v| v["on"].as_bool()).unwrap_or(false), Ordering::Relaxed);
     let mut l: Option<TcpListener> = None;
@@ -78,16 +122,17 @@ pub fn run(conf: PathBuf, port: u16) {
             }
             if let Some(x) = &l {
                 while let Ok((s, _)) = x.accept() {
-                    let c = conf.clone();
-                    thread::spawn(move || { let _ = answer(s, &c); });
+                    let (c, p) = (conf.clone(), pres.clone());
+                    thread::spawn(move || { let _ = answer(s, &c, &p); });
                 }
             }
         } else { l = None; }
-        thread::sleep(Duration::from_millis(150));
+        // while sharing: answered at once, so a slide change reaches the livestream without a wait
+        thread::sleep(Duration::from_millis(if l.is_some() { 20 } else { 150 }));
     }
 }
 
-fn answer(s: TcpStream, conf: &Path) -> std::io::Result<()> {
+fn answer(s: TcpStream, conf: &Path, pres: &Path) -> std::io::Result<()> {
     s.set_nonblocking(false)?;
     s.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut r = BufReader::new(s.try_clone()?);
@@ -95,7 +140,8 @@ fn answer(s: TcpStream, conf: &Path) -> std::io::Result<()> {
     r.read_line(&mut line)?;
     loop { let mut h = String::new(); if r.read_line(&mut h)? <= 2 { break; } }   // the headers are not needed
     let mut it = line.split_whitespace();
-    let (method, path) = (it.next().unwrap_or(""), it.next().unwrap_or("").split('?').next().unwrap_or(""));
+    let (method, url) = (it.next().unwrap_or(""), it.next().unwrap_or(""));
+    let (path, query) = url.split_once('?').unwrap_or((url, ""));
     let (status, ctype, body): (&str, &str, Vec<u8>) = if method != "GET" {
         ("405 Method Not Allowed", "text/plain", b"read only".to_vec())
     } else if path == "/__words" {
@@ -111,6 +157,18 @@ fn answer(s: TcpStream, conf: &Path) -> std::io::Result<()> {
         let mut l = if own && s["live"].is_object() { s["live"].clone() } else { json!({ "song": null, "items": [] }) };
         l["on"] = json!(on);
         ("200 OK", "application/json", l.to_string().into_bytes())
+    } else if path == "/__words/slide" {
+        let s = state(conf);
+        // not readable just now: an error, so the livestream keeps the slide it shows
+        if s.is_null() && conf.join("state.json").exists() { ("503 Service Unavailable", "text/plain", b"try again".to_vec()) }
+        else { ("200 OK", "application/json", slide_info(&s, pres).to_string().into_bytes()) }
+    } else if path == "/__words/slide/picture" {
+        let k = query.split('&').find_map(|q| q.strip_prefix("k=")).unwrap_or("");
+        let (now, next) = slides_now(&state(conf), pres);
+        match [now, next].into_iter().flatten().find(|x| x.1 == k).and_then(|(p, _)| fs::read(&p).ok().map(|b| (pic_type(&p), b))) {
+            Some((t, b)) => ("200 OK", t, b),
+            None => ("404 Not Found", "text/plain", b"not on the screen".to_vec()),
+        }
     } else if path == "/__words/bibleshow" {
         let s = state(conf);
         if s["settings"]["bible"].as_str() != Some("bs") {

@@ -42,6 +42,11 @@ FS graphics with editable words, Offering QR, Countdown end time, background per
 Music players with set lists, Hall Media folders and Add files, 4 stingers with the logo plus own videos, SDAH hymns built
 in (hymns/, songs.rs seed_hymns), Google + Paste lyrics, overlays 1-8, announcement list, sticky Preview / Out / Hide.
 
+## Done for 0.5.11 (branch share-presentations): Share passes on the slide
+share.rs `GET /__words/slide` ({on, deck, index, count, key, next}) and `/__words/slide/picture?k=KEY` (only the slide on the
+hall screen and the next one in Preview). The livestream graphic `FS - Presentation` (1.0.22) follows it. Tested: the real share.rs
+with the real pages and stand-in vMix / OBS. Not tested: real vMix / OBS, two real computers.
+
 ## Still to do (next steps of the brief)
 1. Try the built app on the real hall screen: HDMI and a wireless display, unplug / replug, Mac full screen.
 2. Try Presentations on a Mac (Keynote export, PDFKit) and the file picker in the built app.
