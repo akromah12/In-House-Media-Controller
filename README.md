@@ -15,8 +15,8 @@ One repo builds **two apps**, each in its church's look:
 - **Two windows.** *Control* is what the operator uses: Preview on the left, the hall screen on the right, **Take**
   (Enter) in the middle. *Output* is borderless and covers the display chosen at the top of Control ("Hall screen").
   It moves back onto that display when the display is plugged in again. Closing Output only hides it; closing Control quits.
-- **Share** (off until pressed): a read-only words feed so the livestream app on the vMix computer can read the lyrics and
-  Bible from this laptop (see docs/RELEASE-NOTES-0.1.2.md). Nothing can be changed through it.
+- **Share** (off until pressed): a read-only words feed so the livestream app on the vMix / OBS computer can read the lyrics,
+  Bible and the presentation slide on the hall screen from this laptop (see docs/RELEASE-NOTES-0.1.2.md, 0.5.11). Nothing can be changed through it.
 - **No network.** The app's pages come from a small server on 127.0.0.1 that other computers cannot reach. There is no
   PIN and no remote control. LyricDisplay and BibleShow are read on the same laptop.
 - **Lyrics** from the app's own song library (`songs.rs`, `web/lyrics.js`): `Documents/<app name>/Songs` plus library

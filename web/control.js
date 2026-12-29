@@ -863,7 +863,7 @@
     const on = !!(r && r.on);
     $('#shareBtn').classList.toggle('on', on); $('#shareBtn').textContent = on ? 'Sharing' : 'Share';
     $('#shareOn').textContent = on ? 'Stop sharing' : 'Share'; $('#shareOn').classList.toggle('go', !on);
-    $('#shareState').textContent = !r ? 'The app did not answer.' : on ? 'On: the livestream app can read the lyrics and Bible from this computer.' : 'Off.';
+    $('#shareState').textContent = !r ? 'The app did not answer.' : on ? 'On: the livestream app can read the lyrics, Bible and slides from this computer.' : 'Off.';
     const box = $('#shareBox'); box.style.display = on ? '' : 'none';
     if (!on) return;
     const ip = (r.addresses || [])[0];
@@ -873,6 +873,7 @@
     box.innerHTML =
       `<b>vMix</b>: in the livestream app, Setup &gt; Graphics type (GT), type in <b>Words laptop</b>: <code>${words}</code>${copy(words)}<br>` +
       `then press <b>Test both</b>. Lyrics and Bible then follow this computer.<br>` +
+      `<b>Presentations</b> (vMix and OBS): in the livestream app, open <b>Presentations</b> and type <code>${words}</code> in <b>From the hall</b>. The slide on the hall screen shows there, and Next / a clicker here changes both.<br>` +
       `<b>OBS</b> (lyrics): in the hymn graphics' address add <code>?ld=${ld}</code>${copy('?ld=' + ld)}<br>` +
       `<span class="hint">Older livestream app (1.0.15): put <code>${ip}</code> in "LyricDisplay computer" (lyrics only). This computer: ${APP.esc(r.name || '')} ${APP.esc(ip)}</span>`;
     box.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy).then(() => { b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1500); }); });
